@@ -20,7 +20,7 @@ jobs:
         include:
           - platform: ubuntu-24.04
             args: ''
-          - platform: macos-14
+          - platform: macos-15
             args: ''
           - platform: windows-2022
             args: ''
@@ -51,8 +51,24 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Resolve application version
+        shell: bash
+        run: |
+          app_version="$(node -p "require('./package.json').version")"
+          if [[ "${{ github.event_name }}" == "release" ]]; then
+            app_version="${GITHUB_REF_NAME#v}"
+          fi
+
+          if [[ ! "$app_version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "Application version must be valid SemVer, got: $app_version" >&2
+            exit 1
+          fi
+
+          echo "TAURI_CONFIG={\"version\":\"$app_version\"}" >> "$GITHUB_ENV"
+
       - name: Build Tauri application
-        run: pnpm tauri build ${{ matrix.args }}
+        shell: bash
+        run: pnpm tauri build --ci --config "$TAURI_CONFIG" ${{ matrix.args }}
 
       - name: Upload bundle artifacts
         uses: actions/upload-artifact@v4
