@@ -1,19 +1,27 @@
 ---
 name: chasing-plans-progress
-description: Create and maintain a machine-readable progress plan for a multi-step task monitored by the Chasing Plans dashboard.
+description: Record and maintain developer-authored work plans in the JSON format consumed by the Chasing Plans dashboard.
 ---
 
 # Chasing Plans progress reporting
 
-Use this workflow for non-trivial implementation tasks that have multiple steps. This is progress reporting only: do not ask for plan approval, pause implementation for the dashboard, or treat dashboard state as permission to act.
+Use this skill when a developer wants a multi-step effort represented in the Chasing Plans dashboard. The skill defines the file and JSON contract; it does not prescribe a planning method, task breakdown, implementation order, or writing style.
+
+## Planning should stay developer-led
+
+- If the developer already has tasks or an existing plan, preserve their intent, wording, order, and chosen level of detail. Do not silently split, combine, rename, reorder, or expand tasks.
+- If the developer asks for help decomposing a larger request, help choose a useful breakdown at the granularity they prefer. There is no required number or size of tasks. Do not invent work just to make a plan look more complete.
+- Plans may evolve as the work becomes clearer. Add, remove, or adjust tasks to reflect the developer's decisions, and retain stable IDs for tasks that continue.
+- Keep the developer's voice and terminology. Do not rewrite prose to match the examples in this skill. Descriptions may be brief or detailed; add only information needed to preserve the intended meaning and support the requested work.
+- Ask a question only when essential information is missing and cannot be represented faithfully. Do not require approval of the plan before authorized work begins.
 
 ## Ownership
 
-- The main agent creates and maintains the plan file.
-- Subagents do not edit the shared plan file. The main agent translates their results into task status updates.
+- The main agent creates and maintains the shared plan file.
+- Subagents report task results to the main agent; they do not edit the shared plan file. The main agent updates it using those results.
 - The dashboard only reads plan files and never changes them.
 
-## File location and identity
+## File location
 
 Create one JSON file directly in:
 
@@ -21,57 +29,65 @@ Create one JSON file directly in:
 ~/Documents/Codex/agent-progress/plans/<plan_id>.json
 ```
 
-Create the `plans` directory if it does not exist yet.
+Create the directory if needed. The filename must be exactly `<plan_id>.json`. Reuse an issue key when available; otherwise choose a short unique ID using letters, digits, hyphens, or underscores. Keep the ID stable while maintaining the same plan.
 
-Use an existing issue key as `plan_id` when available. Otherwise create a short unique slug with a UTC timestamp suffix. Keep the filename equal to `<plan_id>.json` and use only letters, digits, hyphens, and underscores in the ID.
+## Required JSON contract
 
-Set `chat_title` to the current Codex task/chat title when visible. If it is not visible, use a short task title. Set `project` to the workspace/project name and `repository` to the repository name. Do not invent a Codex thread ID.
+New plans must use schema version 2 and follow `docs/plan.schema.json`. The application rejects unknown fields, so do not add custom properties. Every required field must be present, non-empty where applicable, and truthful to the developer's plan.
 
-## JSON contract
+Required plan fields:
 
-Every plan must have this structure and use these exact status values:
+- `schema_version`: exactly `2` for new plans. The dashboard can still read legacy version 1 plans, whose descriptions may be absent; do not create new version 1 plans.
+- `plan_id`: non-empty stable ID. It must match the JSON filename.
+- `title`: non-empty name that identifies the developer's effort. Preserve their wording where possible.
+- `description`: non-empty summary of the overall effort, using the developer's intent and style. It describes what the plan as a whole is meant to accomplish; it is not required to follow a template or fixed length.
+- `chat_title`: non-empty chat title when available; otherwise use a short relevant title. Do not invent a thread ID.
+- `project` and `repository`: non-empty names of the project and repository. Use available workspace details; do not guess if they cannot be established.
+- `status`: one of `in_progress`, `blocked`, `completed`, `cancelled`.
+- `updated_at`: current UTC time in ISO 8601 format ending in `Z` (for example, `2026-12-03T12:40:00Z`).
+- `tasks`: an array of the developer's chosen tasks. It may be empty; do not invent tasks to fill it.
+
+Each task must contain:
+
+- `id`: non-empty and unique within the plan. Preserve the ID when continuing the same task.
+- `title`: non-empty and in the developer's terminology and style.
+- `description`: non-empty for schema version 2. Keep the developer's wording and chosen level of detail. When authoring text for them, state only what is needed to convey the intended task; no fixed length or description template is required.
+- `status`: one of `todo`, `in_progress`, `blocked`, `done`.
+- `note`: optional short context, such as a blocker. Do not use it as a substitute for the task description.
+
+`last_update` is optional in the schema. Include or update it when a concise progress note is useful; do not treat it as a required field or as a replacement for plan/task descriptions. Do not add a progress percentage; the dashboard computes it from task statuses. No extra fields are allowed at the plan or task level. Preserve the schema's exact status values.
+
+## Recording and maintaining a plan
+
+- Save the plan before or as substantive multi-step work begins when it should be tracked. The task list can be refined during the work; it does not need to be exhaustive upfront.
+- Use task statuses to reflect the developer's progress. Mark a task `done` when its work is complete. Mark a task `blocked` only when it cannot proceed, and record a useful blocker in `note` or `last_update` when available.
+- Set the plan to `blocked` only when no meaningful plan work can continue. If some tasks can proceed, keep the plan `in_progress`.
+- Mark the plan `completed` when all planned work is complete; use `cancelled` only when the developer cancels the effort.
+- Refresh `updated_at` whenever the plan changes. Preserve existing plan content and task IDs unless the developer changes scope.
+- Write updates atomically: save a temporary file beside the plan, then rename it to `<plan_id>.json`. Do not create an event log or snapshots; the dashboard reads only the current file.
+
+## Shape example
+
+This example illustrates the JSON field names and status values only. Its task breakdown and wording are not a required pattern.
 
 ```json
 {
   "schema_version": 2,
   "plan_id": "PD-1521",
   "title": "Управление доступами",
-  "description": "Опиши общий запрос: какие изменения нужны в управлении доступами и зачем они нужны. Укажи ожидаемое поведение после завершения плана и существенные ограничения, которые влияют на решение; не перечисляй здесь шаги отдельных задач.",
+  "description": "Обновить управление доступами так, чтобы поведение ролей соответствовало требованиям продукта.",
   "chat_title": "PD-1521 · Форма профиля",
   "project": "prostodelaj",
   "repository": "prostodelaj-frontend",
   "status": "in_progress",
   "updated_at": "2026-12-03T12:40:00Z",
-  "last_update": "Проверка прав завершена, перехожу к сохранению черновика.",
   "tasks": [
-    { "id": "inspect", "title": "Изучить текущую модель прав", "description": "Найти, где сервер хранит роли и какие проверки доступа применяются на API и в интерфейсе. Зафиксировать, какие проверки являются источником истины и какие существующие сценарии нельзя нарушить; результат — основа для изменения формы и проверок.", "status": "done" },
-    { "id": "form", "title": "Сохранять форму при смене роли", "description": "При переключении роли не сбрасывать уже введённые значения формы. Восстанавливать значения после повторной загрузки данных и сохранять текущую валидацию; результат — пользователь меняет роль и продолжает редактирование без повторного ввода.", "status": "in_progress", "note": "После обновления формы" }
+    {
+      "id": "form",
+      "title": "Сохранение формы при смене роли",
+      "description": "Не терять введённые значения при переключении роли.",
+      "status": "todo"
+    }
   ]
 }
 ```
-
-Plan status: `in_progress`, `blocked`, `completed`, `cancelled`.
-
-Task status: `todo`, `in_progress`, `blocked`, `done`.
-
-`description` is required for both the plan and every task. Write descriptions with enough detail to guide the work, but without filler or repeated wording.
-
-- **Plan description:** summarize the request as a whole: what needs to be done, why or in what context when that matters, and what result should exist when the entire plan is complete. Include only plan-wide scope and constraints. Do not turn it into a list of tasks or an implementation diary.
-- **Task description:** make the task actionable on its own. Include the relevant context, concrete work to perform, and expected result or acceptance condition. Add dependencies, boundaries, or important edge cases only when they affect how the task should be done. Keep details local to that task; avoid repeating the overall plan or unrelated tasks.
-- Keep `title` concise and put the necessary specifics in `description`. Prefer concrete nouns and verbs. Omit generic statements, obvious steps, repeated context, and speculative details that do not help complete or verify the task.
-- Do not optimize for a fixed word count. A description is sufficiently detailed when an agent can understand its scope and know what outcome completes it without guessing; it is too long when removing a sentence would not make the work less clear.
-
-`updated_at` is an ISO 8601 timestamp in UTC. `last_update` is one concise sentence about the latest meaningful change, not a replacement for plan or task descriptions. Each task needs a stable unique `id`, a concise `title`, a `description`, and a status. `note` is optional and should be used for a short task-level blocker or context. New plans use `schema_version: 2`; the dashboard also reads older version 1 plans, which may omit descriptions.
-
-Do not store a progress percentage; the dashboard computes it as `done / total tasks`. Keep task IDs stable while updating a plan. The full contract is also in `docs/plan.schema.json` in the dashboard project.
-
-## Update cadence
-
-1. Before substantive work, write a concrete task breakdown and set the plan to `in_progress`.
-2. After completing a task, mark it `done`; mark the current task `in_progress` when work shifts to it.
-3. If a task cannot proceed, mark that task `blocked` and explain the blocker in `note` and `last_update`. Set the plan to `blocked` only when the overall plan cannot make meaningful progress. If other tasks can continue, leave the plan `in_progress`.
-4. When a blocker clears, update the task and plan status and describe the change in `last_update`.
-5. Mark the plan `completed` only after every task is done. Use `cancelled` only when the user cancels the work.
-6. On every update, refresh `updated_at` and `last_update`.
-
-Write updates atomically: save a temporary file beside the plan file, then rename it to `<plan_id>.json`. Do not create an event log or preserve old snapshots; the dashboard reads only the current state.
