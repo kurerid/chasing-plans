@@ -25,9 +25,30 @@ const DATA_DIRECTORY_KEY = "chasing-plans.data-directory";
 const THEME_KEY = "chasing-plans.theme";
 const AUTO_REFRESH_KEY = "chasing-plans.auto-refresh";
 const REFRESH_INTERVAL_KEY = "chasing-plans.refresh-interval-seconds";
+const SIDEBAR_COLLAPSED_KEY = "chasing-plans.sidebar-collapsed";
+const SIDEBAR_WIDTH_KEY = "chasing-plans.sidebar-width";
+const SIDEBAR_LAYOUT_VERSION_KEY = "chasing-plans.sidebar-layout-version";
+const SIDEBAR_MIN_WIDTH = 72;
+const SIDEBAR_COMPACT_THRESHOLD = 179;
+const SIDEBAR_DEFAULT_WIDTH = 218;
+const SIDEBAR_MAX_WIDTH = 360;
 let configuredDataDirectory = localStorage.getItem(DATA_DIRECTORY_KEY) ?? "";
 let theme: "light" | "dark" = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
 let autoRefreshEnabled = localStorage.getItem(AUTO_REFRESH_KEY) !== "false";
+const storedSidebarWidth = Number.parseInt(localStorage.getItem(SIDEBAR_WIDTH_KEY) ?? "", 10);
+let sidebarWidth = Number.isFinite(storedSidebarWidth)
+  ? Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, storedSidebarWidth))
+  : localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "true"
+    ? SIDEBAR_MIN_WIDTH
+    : SIDEBAR_DEFAULT_WIDTH;
+if (localStorage.getItem(SIDEBAR_LAYOUT_VERSION_KEY) !== "3") {
+  if (sidebarWidth > SIDEBAR_MIN_WIDTH && sidebarWidth < SIDEBAR_COMPACT_THRESHOLD) {
+    sidebarWidth = SIDEBAR_MIN_WIDTH;
+  }
+  localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+  localStorage.setItem(SIDEBAR_LAYOUT_VERSION_KEY, "3");
+  localStorage.removeItem(SIDEBAR_COLLAPSED_KEY);
+}
 const storedInterval = Number.parseInt(localStorage.getItem(REFRESH_INTERVAL_KEY) ?? "3", 10);
 let refreshIntervalSeconds = Number.isFinite(storedInterval) && storedInterval >= 1 && storedInterval <= 86400
   ? storedInterval
@@ -125,9 +146,9 @@ function renderNavItem(target: Screen, label: string, count?: number): string {
       : target === "settings"
         ? '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.2 1-1.4 2.4-1.5-.6a7.5 7.5 0 0 1-1.8 1l-.2 1.6h-2.8l-.2-1.6a7.5 7.5 0 0 1-1.8-1l-1.5.6-1.4-2.4 1.2-1a7 7 0 0 1 0-2l-1.2-1 1.4-2.4 1.5.6a7.5 7.5 0 0 1 1.8-1l.2-1.6h2.8l.2 1.6a7.5 7.5 0 0 1 1.8 1l1.5-.6 1.4 2.4-1.2 1a7 7 0 0 1 0 2Z"/>'
         : '<path d="M4 5.5h16v15H4zM8 3.5v4M16 3.5v4M4 10h16"/><path d="m8 14 2 2 5-5"/>';
-  return `<button class="nav-item ${active ? "selected" : ""}" data-screen="${target}" type="button" ${active ? 'aria-current="page"' : ""}>
+  return `<button class="nav-item ${active ? "selected" : ""}" data-screen="${target}" type="button" aria-label="${label}" title="${label}" ${active ? 'aria-current="page"' : ""}>
     <span class="nav-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
-    <span>${label}</span>${count === undefined ? "" : `<span class="nav-count">${count}</span>`}
+    <span class="nav-label">${label}</span>${count === undefined ? "" : `<span class="nav-count">${count}</span>`}
   </button>`;
 }
 
@@ -136,7 +157,7 @@ function renderSidebar(): string {
   const active = (data?.inProgressPlans ?? 0) + (data?.blockedPlans ?? 0);
   const archived = data?.plans.filter((plan) => plan.status === "completed" || plan.status === "cancelled").length ?? 0;
   return `<aside class="sidebar">
-    <div class="brand"><span class="brand-icon">CP</span><span>Chasing Plans</span></div>
+    <div class="brand"><span class="brand-icon">CP</span><span class="brand-name">Chasing Plans</span></div>
     <div class="nav-caption">РАБОЧЕЕ</div>
     <nav aria-label="Разделы">
       ${renderNavItem("overview", "Обзор")}
@@ -357,7 +378,8 @@ function render(): void {
   } else {
     page = renderOverview();
   }
-  app.innerHTML = `<div class="app-shell">${renderSidebar()}<main class="content">${page}</main></div>`;
+  const sidebarCompact = sidebarWidth === SIDEBAR_MIN_WIDTH;
+  app.innerHTML = `<div class="app-shell ${sidebarCompact ? "sidebar-compact" : ""}" style="--sidebar-width: ${sidebarWidth}px">${renderSidebar()}<div class="sidebar-resizer" data-sidebar-resizer role="separator" aria-orientation="vertical" aria-label="Изменить ширину сайдбара" aria-valuemin="${SIDEBAR_MIN_WIDTH}" aria-valuemax="${SIDEBAR_MAX_WIDTH}" aria-valuenow="${sidebarWidth}" tabindex="0"></div><main class="content">${page}</main></div>`;
   attachHandlers();
 }
 
@@ -397,7 +419,62 @@ function fingerprint(value: DashboardData): string {
   });
 }
 
+function clampSidebarWidth(width: number): number {
+  return Math.min(SIDEBAR_MAX_WIDTH, Math.max(SIDEBAR_MIN_WIDTH, Math.round(width)));
+}
+
+function applySidebarWidth(width: number, persist = false): void {
+  const requestedWidth = clampSidebarWidth(width);
+  sidebarWidth = requestedWidth < SIDEBAR_COMPACT_THRESHOLD ? SIDEBAR_MIN_WIDTH : requestedWidth;
+  const shell = app?.querySelector<HTMLElement>(".app-shell");
+  const resizer = app?.querySelector<HTMLElement>("[data-sidebar-resizer]");
+  shell?.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
+  shell?.classList.toggle("sidebar-compact", sidebarWidth === SIDEBAR_MIN_WIDTH);
+  resizer?.setAttribute("aria-valuenow", String(sidebarWidth));
+  if (persist) {
+    localStorage.setItem(SIDEBAR_WIDTH_KEY, String(sidebarWidth));
+    localStorage.setItem(SIDEBAR_LAYOUT_VERSION_KEY, "3");
+  }
+}
+
 function attachHandlers(): void {
+  const sidebarResizer = app?.querySelector<HTMLElement>("[data-sidebar-resizer]");
+  sidebarResizer?.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    sidebarResizer.setPointerCapture(event.pointerId);
+    document.documentElement.classList.add("resizing-sidebar");
+    const resize = (pointerEvent: PointerEvent) => {
+      pointerEvent.preventDefault();
+      applySidebarWidth(pointerEvent.clientX);
+    };
+    const stopResize = (pointerEvent: PointerEvent) => {
+      sidebarResizer.removeEventListener("pointermove", resize);
+      sidebarResizer.removeEventListener("pointerup", stopResize);
+      sidebarResizer.removeEventListener("pointercancel", stopResize);
+      sidebarResizer.removeEventListener("lostpointercapture", stopResize);
+      document.documentElement.classList.remove("resizing-sidebar");
+      if (sidebarResizer.hasPointerCapture(pointerEvent.pointerId)) sidebarResizer.releasePointerCapture(pointerEvent.pointerId);
+      applySidebarWidth(sidebarWidth, true);
+    };
+    sidebarResizer.addEventListener("pointermove", resize);
+    sidebarResizer.addEventListener("pointerup", stopResize);
+    sidebarResizer.addEventListener("pointercancel", stopResize);
+    sidebarResizer.addEventListener("lostpointercapture", stopResize);
+  });
+  sidebarResizer?.addEventListener("keydown", (event) => {
+    const step = event.shiftKey ? 24 : 8;
+    if (event.key === "ArrowLeft") applySidebarWidth(sidebarWidth - step, true);
+    else if (event.key === "ArrowRight") applySidebarWidth(
+      sidebarWidth === SIDEBAR_MIN_WIDTH ? SIDEBAR_COMPACT_THRESHOLD : sidebarWidth + step,
+      true,
+    );
+    else if (event.key === "Home") applySidebarWidth(SIDEBAR_MIN_WIDTH, true);
+    else if (event.key === "End") applySidebarWidth(SIDEBAR_MAX_WIDTH, true);
+    else return;
+    event.preventDefault();
+  });
+
   const planDescription = app?.querySelector<HTMLElement>(".plan-description-text");
   const planDescriptionToggle = app?.querySelector<HTMLButtonElement>("[data-plan-description-toggle]");
   if (planDescription && planDescriptionToggle) {
