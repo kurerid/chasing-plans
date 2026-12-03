@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chasing-plans.local/schema/plan-v2.json",
+  "title": "Chasing Plans agent plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "plan_id",
+    "title",
+    "description",
+    "chat_title",
+    "project",
+    "repository",
+    "status",
+    "updated_at",
+    "tasks"
+  ],
+  "properties": {
+    "schema_version": { "const": 2 },
+    "plan_id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "description": { "type": "string", "minLength": 1 },
+    "chat_title": { "type": "string", "minLength": 1 },
+    "project": { "type": "string", "minLength": 1 },
+    "repository": { "type": "string", "minLength": 1 },
+    "status": {
+      "enum": ["in_progress", "blocked", "completed", "cancelled"]
+    },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "last_update": { "type": "string" },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "description", "status"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "description": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["todo", "in_progress", "blocked", "done"] },
+          "note": { "type": "string" }
+        }
+      }
+    }
+  }
+}

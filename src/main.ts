@@ -1,0 +1,557 @@
+import { invoke } from "@tauri-apps/api/core";
+import "./styles.css";
+import type { DashboardData, PlanStatus, PlanView, TaskStatus } from "./plan";
+
+type Screen = "overview" | "active" | "archive" | "detail" | "settings";
+type ActivePlanFilter = "all" | "in_progress" | "blocked";
+
+const app = document.querySelector<HTMLDivElement>("#app");
+if (!app) throw new Error("Не найден корневой элемент приложения.");
+
+let data: DashboardData | null = null;
+let screen: Screen = "overview";
+let selectedPlanId: string | null = null;
+let selectedChat = "all";
+let selectedPlanStatus: ActivePlanFilter = "all";
+let requestInFlight = false;
+let lastError = "";
+let settingsMessage = "";
+let dataDirectoryDraft: string | null = null;
+let autoRefreshDraft: boolean | null = null;
+let refreshIntervalDraft: string | null = null;
+let themeDraft: "light" | "dark" | null = null;
+const DATA_DIRECTORY_KEY = "chasing-plans.data-directory";
+const THEME_KEY = "chasing-plans.theme";
+const AUTO_REFRESH_KEY = "chasing-plans.auto-refresh";
+const REFRESH_INTERVAL_KEY = "chasing-plans.refresh-interval-seconds";
+let configuredDataDirectory = localStorage.getItem(DATA_DIRECTORY_KEY) ?? "";
+let theme: "light" | "dark" = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+let autoRefreshEnabled = localStorage.getItem(AUTO_REFRESH_KEY) !== "false";
+const storedInterval = Number.parseInt(localStorage.getItem(REFRESH_INTERVAL_KEY) ?? "3", 10);
+let refreshIntervalSeconds = Number.isFinite(storedInterval) && storedInterval >= 1 && storedInterval <= 86400
+  ? storedInterval
+  : 3;
+let autoRefreshTimer: number | null = null;
+document.documentElement.dataset.theme = theme;
+
+const html = (value: string | null | undefined): string =>
+  (value ?? "").replace(/[&<>"']/g, (character) => {
+    const entities: Record<string, string> = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[character] ?? character;
+  });
+
+const statusLabel = (status: PlanStatus | TaskStatus): string => {
+  const labels: Record<PlanStatus | TaskStatus, string> = {
+    todo: "Ожидает",
+    in_progress: "В работе",
+    blocked: "Блокер",
+    done: "Готово",
+    completed: "Выполнен",
+    cancelled: "Отменён",
+  };
+  return labels[status];
+};
+
+const statusClass = (status: PlanStatus | TaskStatus): string => {
+  if (status === "done" || status === "completed") return "success";
+  if (status === "blocked") return "warning";
+  if (status === "cancelled") return "muted";
+  if (status === "in_progress") return "active";
+  return "pending";
+};
+
+function renderProgressBar(
+  percent: number | null,
+  status: PlanStatus | TaskStatus,
+  label: string,
+  size: "compact" | "large" | "task" = "compact",
+): string {
+  const active = status === "in_progress";
+  const value = percent ?? 0;
+  return `<span class="shared-progress-bar ${size}${active ? " is-active" : ""}${percent === null ? " is-indeterminate" : ""}" role="progressbar" aria-label="${html(label)}" aria-valuemin="0" aria-valuemax="100" ${percent === null ? 'aria-valuetext="В работе"' : `aria-valuenow="${value}"`}>
+    <span class="shared-progress-track"><span class="shared-progress-fill ${statusClass(status)}" style="width:${value}%"></span></span>
+  </span>`;
+}
+
+function formatTime(value: string | number): string {
+  const date = typeof value === "number" ? new Date(value) : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function allChats(plans: PlanView[]): string[] {
+  return [...new Set(plans.map((plan) => plan.chatTitle).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, "ru"),
+  );
+}
+
+function visiblePlans(): PlanView[] {
+  if (!data) return [];
+  if (screen === "active") {
+    const activePlans = data.plans.filter((plan) => plan.status === "in_progress" || plan.status === "blocked");
+    return selectedPlanStatus === "all"
+      ? activePlans
+      : activePlans.filter((plan) => plan.status === selectedPlanStatus);
+  }
+  if (screen === "archive") {
+    return data.plans.filter((plan) => plan.status === "completed" || plan.status === "cancelled");
+  }
+  return data.plans.filter((plan) => plan.status === "in_progress" || plan.status === "blocked");
+}
+
+function filteredPlans(): PlanView[] {
+  const plans = visiblePlans();
+  return selectedChat === "all" ? plans : plans.filter((plan) => plan.chatTitle === selectedChat);
+}
+
+function renderNavItem(target: Screen, label: string, count?: number): string {
+  const active = screen === target || (target === "active" && screen === "detail");
+  const icon = target === "overview" ? "◫" : target === "active" ? "◷" : target === "settings" ? "⚙" : "▤";
+  return `<button class="nav-item ${active ? "selected" : ""}" data-screen="${target}" type="button" ${active ? 'aria-current="page"' : ""}>
+    <span class="nav-mark" aria-hidden="true">${icon}</span>
+    <span>${label}</span>${count === undefined ? "" : `<span class="nav-count">${count}</span>`}
+  </button>`;
+}
+
+function renderSidebar(): string {
+  const completed = data?.completedPlans ?? 0;
+  const active = (data?.inProgressPlans ?? 0) + (data?.blockedPlans ?? 0);
+  const archived = data?.plans.filter((plan) => plan.status === "completed" || plan.status === "cancelled").length ?? 0;
+  return `<aside class="sidebar">
+    <div class="brand"><span class="brand-icon">CP</span><span>Chasing Plans</span></div>
+    <div class="nav-caption">РАБОЧЕЕ</div>
+    <nav aria-label="Разделы">
+      ${renderNavItem("overview", "Обзор")}
+      ${renderNavItem("active", "В работе", active)}
+      ${renderNavItem("archive", "Архив", archived)}
+      <div class="nav-divider"></div>
+      ${renderNavItem("settings", "Настройки")}
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="source-title">Источник данных</div>
+      <div class="source-path" title="${html(data?.dataDirectory)}">${html(data?.dataDirectory ?? "Загрузка…")}</div>
+      <div class="read-only"><span></span>Только чтение</div>
+    </div>
+  </aside>`;
+}
+
+function renderHeader(title: string, description: string): string {
+  const refreshed = data ? formatTime(data.refreshedAtMs) : "Загрузка…";
+  return `<header class="topbar">
+    <div class="mobile-brand"><span class="brand-icon">CP</span>Chasing Plans</div>
+    <div class="topbar-info"><span class="live-dot"></span><span class="refresh-time">Обновлено ${html(refreshed)}</span></div>
+  </header>
+  <div class="page-heading"><div><div class="eyebrow">ПРОГРЕСС CODEX-АГЕНТОВ</div><h1>${html(title)}</h1><p>${html(description)}</p></div></div>`;
+}
+
+function renderStats(): string {
+  if (!data) return "";
+  return `<section class="stats-grid" aria-label="Сводка">
+    <button class="stat-box stat-action" data-stat-route="archive" type="button"><span class="stat-label">Выполнено планов</span><span class="stat-number">${data.completedPlans}</span><span class="stat-foot">Сохранено в архиве</span></button>
+    <button class="stat-box stat-action" data-stat-route="active" type="button"><span class="stat-label">В работе</span><span class="stat-number">${data.inProgressPlans}</span><span class="stat-foot">Активные планы</span></button>
+    <button class="stat-box stat-action" data-stat-route="active" data-stat-status="blocked" type="button"><span class="stat-label">С блокерами</span><span class="stat-number ${data.blockedPlans ? "number-warning" : ""}">${data.blockedPlans}</span><span class="stat-foot">Требуют внимания</span></button>
+  </section>`;
+}
+
+function renderFilter(plans: PlanView[]): string {
+  const chats = allChats(plans);
+  return `<label class="filter-wrap"><span>Чат</span><select id="chat-filter" aria-label="Фильтр по чату">
+    <option value="all" ${selectedChat === "all" ? "selected" : ""}>Все чаты</option>
+    ${chats.map((chat) => `<option value="${html(chat)}" ${selectedChat === chat ? "selected" : ""}>${html(chat)}</option>`).join("")}
+  </select></label>`;
+}
+
+function renderPlanStatusFilter(): string {
+  return `<label class="filter-wrap"><span>Статус</span><select id="plan-status-filter" aria-label="Фильтр по статусу">
+    <option value="all" ${selectedPlanStatus === "all" ? "selected" : ""}>Все статусы</option>
+    <option value="in_progress" ${selectedPlanStatus === "in_progress" ? "selected" : ""}>В работе</option>
+    <option value="blocked" ${selectedPlanStatus === "blocked" ? "selected" : ""}>С блокером</option>
+  </select></label>`;
+}
+
+function renderPlanRow(plan: PlanView): string {
+  const status = statusClass(plan.status);
+  return `<button class="plan-row" data-open-plan="${html(plan.planId)}" type="button">
+    <span class="plan-primary">
+      <span class="plan-title-line"><span class="plan-name">${html(plan.title)}</span><span class="status-pill ${status}"><i></i>${statusLabel(plan.status)}</span></span>
+      <span class="plan-meta"><span>${html(plan.chatTitle)}</span><b>·</b><span>${html(plan.project)}</span><b>·</b><span>${html(plan.repository)}</span></span>
+      <span class="plan-task-meta">${plan.completedTasks} из ${plan.totalTasks} задач выполнено${plan.blockedTasks ? ` · <em>${plan.blockedTasks} блокер${plan.blockedTasks === 1 ? "" : "а"}</em>` : ""}</span>
+    </span>
+    <span class="plan-progress"><span class="progress-caption"><span>Прогресс</span><b>${plan.progressPercent}%</b></span>${renderProgressBar(plan.progressPercent, plan.status, `Прогресс плана ${plan.title}`)}<span class="updated-caption">Обновлено ${html(formatTime(plan.updatedAt))}</span></span>
+    <span class="row-chevron" aria-hidden="true">›</span>
+  </button>`;
+}
+
+function renderPlanRowsOrEmpty(plans: PlanView[]): string {
+  if (plans.length === 0) {
+    const message = selectedChat === "all"
+      ? screen === "archive"
+        ? "Завершённых планов пока нет."
+        : selectedPlanStatus === "blocked"
+          ? "Планов с блокерами пока нет."
+          : selectedPlanStatus === "in_progress"
+            ? "Планов со статусом «В работе» пока нет."
+            : "Планов в работе пока нет."
+      : "В этом чате пока нет планов в выбранном разделе.";
+    return `<div class="empty-state"><span class="empty-mark">—</span><strong>${html(message)}</strong><span>Когда агент сохранит JSON-план, он появится здесь.</span></div>`;
+  }
+  return `<div class="plan-list">${plans.map(renderPlanRow).join("")}</div>`;
+}
+
+function renderReadErrors(): string {
+  const errors = [...(data?.errors ?? [])];
+  if (lastError) errors.push({ fileName: "Источник данных", message: lastError });
+  if (errors.length === 0) return "";
+  return `<section class="warning-panel" role="status"><div class="warning-heading"><span>!</span><div><strong>Некоторые планы не удалось прочитать</strong><p>Остальные данные загружены. Проверь файлы:</p></div></div><ul>${errors.map((error) => `<li><code>${html(error.fileName)}</code><span>${html(error.message)}</span></li>`).join("")}</ul></section>`;
+}
+
+function renderDirectoryHint(): string {
+  if (!data || data.directoryExists) return "";
+  return `<section class="setup-hint"><strong>Папка с планами ещё не создана</strong><span>Создай её, чтобы планы агентов появились в дашборде:</span><code>${html(data.dataDirectory)}</code></section>`;
+}
+
+function renderRefreshButton(): string {
+  return `<button class="overview-refresh" data-refresh type="button"><span aria-hidden="true">↻</span>Обновить</button>`;
+}
+
+function renderOverview(): string {
+  const plans = filteredPlans();
+  return `${renderHeader("Обзор планов", "Следи за ходом работы агентов в одном месте.")}
+    ${renderStats()}
+    ${renderDirectoryHint()}
+    <section class="plans-section">
+      <div class="section-heading"><div><h2>Планы в работе</h2><span>Активные и заблокированные</span></div><div class="overview-tools">${renderRefreshButton()}${renderFilter(visiblePlans())}</div></div>
+      ${plans.length ? `<div class="plan-list">${plans.map(renderPlanRow).join("")}</div>` : `<div class="empty-state"><span class="empty-mark">—</span><strong>${selectedChat === "all" ? "Планов в работе пока нет." : "В этом чате планов в работе нет."}</strong><span>Когда агент сохранит JSON-план, он появится здесь.</span></div>`}
+    </section>
+    ${renderReadErrors()}`;
+}
+
+function renderSettings(): string {
+  const sourcePath = dataDirectoryDraft !== null
+    ? dataDirectoryDraft
+    : configuredDataDirectory || data?.dataDirectory || "";
+  const formAutoRefresh = autoRefreshDraft ?? autoRefreshEnabled;
+  const formInterval = refreshIntervalDraft ?? String(refreshIntervalSeconds);
+  const formTheme = themeDraft ?? theme;
+  const canSave = hasSettingsChanges(sourcePath, formAutoRefresh, formInterval, formTheme);
+  return `${renderHeader("Настройки", "Настрой папку с планами и внешний вид приложения.")}
+    <form id="settings-form" class="settings-panel">
+      <div class="settings-section">
+        <div class="settings-section-heading"><span class="settings-icon" aria-hidden="true">▤</span><div><h2>Источник данных</h2><p>Папка, в которой приложение ищет JSON-файлы планов.</p></div></div>
+        <div class="settings-group">
+          <label class="setting-label" for="data-directory">Путь к папке</label>
+          <input id="data-directory" class="setting-input" type="text" autocomplete="off" spellcheck="false" placeholder="/home/user/Documents/Codex/agent-progress/plans" value="${html(sourcePath)}">
+          <div class="settings-actions"><button class="secondary-button" data-reset-directory type="button">Стандартная папка</button></div>
+          <div class="setting-help">Укажи абсолютный путь к папке. Стандартный источник: <code>~/Documents/Codex/agent-progress/plans</code>.</div>
+        </div>
+      </div>
+      <div class="settings-divider"></div>
+      <div class="settings-section">
+        <div class="settings-section-heading"><span class="settings-icon" aria-hidden="true">◐</span><div><h2>Тема приложения</h2><p>Выбери оформление, которое будет применено после сохранения.</p></div></div>
+        <div class="theme-options" role="group" aria-label="Тема приложения">
+          <button class="theme-option ${formTheme === "light" ? "selected" : ""}" data-theme-choice="light" type="button" aria-pressed="${formTheme === "light"}"><span class="theme-preview light-preview" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>Светлая</strong><small>Светлый фон и карточки</small></span><span class="theme-check" aria-hidden="true">✓</span></button>
+          <button class="theme-option ${formTheme === "dark" ? "selected" : ""}" data-theme-choice="dark" type="button" aria-pressed="${formTheme === "dark"}"><span class="theme-preview dark-preview" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>Тёмная</strong><small>Тёмный фон и карточки</small></span><span class="theme-check" aria-hidden="true">✓</span></button>
+        </div>
+      </div>
+      <div class="settings-divider"></div>
+      <div class="settings-section">
+        <div class="settings-section-heading"><span class="settings-icon" aria-hidden="true">↻</span><div><h2>Автоматическое обновление</h2><p>Периодически перечитывать JSON-файлы из выбранной папки.</p></div></div>
+        <div class="settings-group polling-form">
+          <label class="polling-toggle"><input id="auto-refresh-enabled" type="checkbox" ${formAutoRefresh ? "checked" : ""}><span><strong>Включить автоматический опрос</strong><small>Если выключить, планы обновятся при переходе между страницами или вручную на странице «Обзор».</small></span></label>
+          <label class="setting-label interval-label" for="refresh-interval">Интервал опроса</label>
+          <div class="interval-control"><input id="refresh-interval" class="setting-input interval-input" type="number" min="1" max="86400" step="1" value="${html(formInterval)}" ${formAutoRefresh ? "" : "disabled"}><span>секунд</span></div>
+          <div class="setting-help">Минимальный интервал — 1 секунда, максимальный — 86 400 секунд.</div>
+        </div>
+      </div>
+      <footer class="settings-footer"><span class="settings-message" role="status">${html(settingsMessage)}</span><button class="primary-button" type="submit" ${canSave ? "" : "disabled"}>Сохранить</button></footer>
+    </form>
+    ${renderReadErrors()}`;
+}
+
+function hasSettingsChanges(sourcePath: string, autoRefresh: boolean, interval: string, selectedTheme: "light" | "dark"): boolean {
+  const normalizedPath = sourcePath.trim();
+  const activePath = configuredDataDirectory || data?.dataDirectory || "";
+  const sourceUnchanged = normalizedPath
+    ? normalizedPath === activePath
+    : configuredDataDirectory === "";
+  const intervalUnchanged = interval.trim() !== "" && Number(interval) === refreshIntervalSeconds;
+  return !(
+    sourceUnchanged &&
+    autoRefresh === autoRefreshEnabled &&
+    intervalUnchanged &&
+    selectedTheme === theme
+  );
+}
+
+function updateSettingsSaveButton(): void {
+  const form = app?.querySelector<HTMLFormElement>("#settings-form");
+  const saveButton = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  const path = form?.querySelector<HTMLInputElement>("#data-directory")?.value ?? "";
+  const enabled = form?.querySelector<HTMLInputElement>("#auto-refresh-enabled")?.checked ?? autoRefreshEnabled;
+  const interval = form?.querySelector<HTMLInputElement>("#refresh-interval")?.value ?? String(refreshIntervalSeconds);
+  if (saveButton) saveButton.disabled = !hasSettingsChanges(path, enabled, interval, themeDraft ?? theme);
+}
+
+function renderPlanDetail(plan: PlanView): string {
+  const tasks = plan.tasks;
+  return `${renderHeader("План", `${plan.project} · ${plan.repository}`)}
+    <div class="back-row"><button class="text-button" data-back="true" type="button">← Назад к планам</button><span class="plan-id">${html(plan.planId)}</span></div>
+    <section class="detail-panel">
+      <div class="detail-top"><div><div class="detail-title-row"><h2>${html(plan.title)}</h2><span class="status-pill ${statusClass(plan.status)}"><i></i>${statusLabel(plan.status)}</span></div><div class="detail-context"><span>Чат: ${html(plan.chatTitle)}</span><b>·</b><span>Проект: ${html(plan.project)}</span><b>·</b><span>Репозиторий: ${html(plan.repository)}</span></div><div class="plan-description"><div class="plan-description-text">${html(plan.description)}</div><button class="description-toggle" data-plan-description-toggle type="button" aria-expanded="false">Развернуть</button></div></div><div class="detail-percent">${plan.progressPercent}<small>%</small></div></div>
+      ${renderProgressBar(plan.progressPercent, plan.status, `Прогресс плана ${plan.title}`, "large")}
+      <div class="progress-summary">${plan.completedTasks} из ${plan.totalTasks} задач завершено${plan.blockedTasks ? ` · ${plan.blockedTasks} блокер${plan.blockedTasks === 1 ? "" : "а"}` : ""}</div>
+      <div class="detail-separator"></div>
+      <div class="section-heading task-heading"><div><h2>Задачи плана</h2><span>${tasks.length} всего</span></div></div>
+      ${tasks.length ? `<div class="task-list">${tasks.map((task, index) => {
+        const marker = `<span class="task-marker ${statusClass(task.status)}">${task.status === "done" ? "✓" : task.status === "in_progress" ? "•" : task.status === "blocked" ? "!" : String(index + 1).padStart(2, "0")}</span>`;
+        const taskProgress = task.status === "in_progress"
+          ? renderProgressBar(null, task.status, `Задача ${task.title}`, "task")
+          : "";
+        const copy = `<span class="task-copy"><strong>${html(task.title)}<span class="task-disclosure" aria-hidden="true">⌄</span></strong>${task.note ? `<span class="task-note">${html(task.note)}</span>` : ""}${taskProgress}<span class="task-description" hidden>${html(task.description)}</span></span>`;
+        const status = `<span class="status-pill ${statusClass(task.status)}"><i></i>${statusLabel(task.status)}</span>`;
+        return `<button class="task-row" data-toggle-task type="button" aria-expanded="false">${marker}${copy}${status}</button>`;
+      }).join("")}</div>` : `<div class="empty-inline">В плане пока нет задач.</div>`}
+      <div class="last-update"><div class="update-icon">↻</div><div><strong>Последнее обновление</strong><span>${html(plan.lastUpdate || "Агент пока не добавил комментарий.")}</span></div><time>${html(formatTime(plan.updatedAt))}</time></div>
+    </section>${renderReadErrors()}`;
+}
+
+function render(): void {
+  if (!app) return;
+  if (!data) {
+    app.innerHTML = `<div class="loading-screen"><span class="spinner"></span><strong>Загружаю планы агентов…</strong>${lastError ? `<p>${html(lastError)}</p><button class="primary-button" data-refresh="true" type="button">Повторить</button>` : ""}</div>`;
+    return;
+  }
+
+  const selectedPlan = selectedPlanId ? data.plans.find((plan) => plan.planId === selectedPlanId) : undefined;
+  if (screen === "detail" && !selectedPlan) screen = "overview";
+
+  let page: string;
+  if (screen === "settings") {
+    page = renderSettings();
+  } else if (screen === "detail" && selectedPlan) {
+    page = renderPlanDetail(selectedPlan);
+  } else if (screen === "active") {
+    const activeCountCaption = selectedPlanStatus === "blocked"
+      ? "с блокерами"
+      : selectedPlanStatus === "in_progress"
+        ? "в работе"
+        : "в работе или с блокером";
+    page = `${renderHeader("Планы в работе", "Все активные и заблокированные планы.")}<section class="plans-section"><div class="section-heading"><div><h2>Активные планы</h2><span>${filteredPlans().length} ${activeCountCaption}</span></div><div class="overview-tools">${renderRefreshButton()}${renderPlanStatusFilter()}${renderFilter(visiblePlans())}</div></div>${renderPlanRowsOrEmpty(filteredPlans())}</section>${renderReadErrors()}`;
+  } else if (screen === "archive") {
+    page = `${renderHeader("Архив планов", "Завершённые и отменённые планы.")}<section class="plans-section"><div class="section-heading"><div><h2>Завершённые планы</h2><span>${data.completedPlans} выполнено · ${data.plans.filter((plan) => plan.status === "cancelled").length} отменено</span></div>${renderFilter(visiblePlans())}</div>${renderPlanRowsOrEmpty(filteredPlans())}</section>${renderReadErrors()}`;
+  } else {
+    page = renderOverview();
+  }
+  app.innerHTML = `<div class="app-shell">${renderSidebar()}<main class="content">${page}</main></div>`;
+  attachHandlers();
+}
+
+async function refresh(): Promise<void> {
+  if (requestInFlight) return;
+  requestInFlight = true;
+  const previousFingerprint = data ? fingerprint(data) : null;
+  const hadError = Boolean(lastError);
+  try {
+    data = await invoke<DashboardData>("load_dashboard", {
+      dataDirectory: configuredDataDirectory || null,
+    });
+    lastError = "";
+  } catch (error) {
+    lastError = String(error);
+  } finally {
+    requestInFlight = false;
+    const changed = previousFingerprint !== (data ? fingerprint(data) : null);
+    if (changed || hadError !== Boolean(lastError)) {
+      render();
+    } else if (data) {
+      const time = app?.querySelector<HTMLElement>(".refresh-time");
+      if (time) time.textContent = `Обновлено ${formatTime(data.refreshedAtMs)}`;
+    }
+  }
+}
+
+function fingerprint(value: DashboardData): string {
+  return JSON.stringify({
+    directoryExists: value.directoryExists,
+    dataDirectory: value.dataDirectory,
+    plans: value.plans,
+    errors: value.errors,
+    completedPlans: value.completedPlans,
+    inProgressPlans: value.inProgressPlans,
+    blockedPlans: value.blockedPlans,
+  });
+}
+
+function attachHandlers(): void {
+  const planDescription = app?.querySelector<HTMLElement>(".plan-description-text");
+  const planDescriptionToggle = app?.querySelector<HTMLButtonElement>("[data-plan-description-toggle]");
+  if (planDescription && planDescriptionToggle) {
+    planDescriptionToggle.addEventListener("click", () => {
+      const expanded = planDescription.classList.toggle("expanded");
+      planDescriptionToggle.textContent = expanded ? "Свернуть" : "Развернуть";
+      planDescriptionToggle.setAttribute("aria-expanded", String(expanded));
+    });
+  }
+
+  app?.querySelectorAll<HTMLButtonElement>("[data-toggle-task]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const description = button.querySelector<HTMLElement>(".task-description");
+      if (!description) return;
+      const expanded = description.hidden;
+      description.hidden = !expanded;
+      button.setAttribute("aria-expanded", String(expanded));
+      button.classList.toggle("expanded", expanded);
+    });
+  });
+
+  app?.querySelectorAll<HTMLButtonElement>("[data-stat-route]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const target = button.dataset.statRoute as Screen;
+      screen = target;
+      selectedPlanId = null;
+      selectedChat = "all";
+      selectedPlanStatus = button.dataset.statStatus === "blocked" ? "blocked" : "all";
+      render();
+      void refresh();
+    });
+  });
+
+  app?.querySelectorAll<HTMLButtonElement>("[data-screen]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const nextScreen = button.dataset.screen as Screen;
+      const changedPage = screen !== nextScreen || selectedPlanId !== null;
+      screen = nextScreen;
+      selectedPlanId = null;
+      selectedChat = "all";
+      selectedPlanStatus = "all";
+      render();
+      if (changedPage) void refresh();
+    });
+  });
+
+  const planStatusFilter = app?.querySelector<HTMLSelectElement>("#plan-status-filter");
+  planStatusFilter?.addEventListener("change", () => {
+    selectedPlanStatus = planStatusFilter.value as ActivePlanFilter;
+    render();
+  });
+
+  const settingsForm = app?.querySelector<HTMLFormElement>("#settings-form");
+  settingsForm?.querySelector<HTMLInputElement>("#data-directory")?.addEventListener("input", (event) => {
+    dataDirectoryDraft = (event.currentTarget as HTMLInputElement).value;
+    settingsMessage = "";
+    updateSettingsSaveButton();
+  });
+  app?.querySelector<HTMLButtonElement>("[data-reset-directory]")?.addEventListener("click", () => {
+    dataDirectoryDraft = "";
+    settingsMessage = "";
+    render();
+  });
+
+  const autoRefreshCheckbox = settingsForm?.querySelector<HTMLInputElement>("#auto-refresh-enabled");
+  const intervalInput = settingsForm?.querySelector<HTMLInputElement>("#refresh-interval");
+  autoRefreshCheckbox?.addEventListener("change", () => {
+    autoRefreshDraft = Boolean(autoRefreshCheckbox.checked);
+    settingsMessage = "";
+    if (intervalInput) intervalInput.disabled = !autoRefreshCheckbox.checked;
+    updateSettingsSaveButton();
+  });
+  intervalInput?.addEventListener("input", () => {
+    refreshIntervalDraft = intervalInput.value;
+    settingsMessage = "";
+    updateSettingsSaveButton();
+  });
+  settingsForm?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const pathInput = settingsForm.querySelector<HTMLInputElement>("#data-directory");
+    const interval = Number.parseInt(intervalInput?.value ?? "", 10);
+    if (!Number.isFinite(interval) || interval < 1 || interval > 86400) {
+      settingsMessage = "Укажи интервал от 1 до 86 400 секунд.";
+      autoRefreshDraft = Boolean(autoRefreshCheckbox?.checked);
+      refreshIntervalDraft = intervalInput?.value ?? "";
+      render();
+      return;
+    }
+    configuredDataDirectory = pathInput?.value.trim() ?? "";
+    autoRefreshEnabled = Boolean(autoRefreshCheckbox?.checked);
+    refreshIntervalSeconds = interval;
+    theme = themeDraft ?? theme;
+    autoRefreshDraft = null;
+    refreshIntervalDraft = null;
+    dataDirectoryDraft = configuredDataDirectory ? null : "";
+    themeDraft = null;
+    if (configuredDataDirectory) localStorage.setItem(DATA_DIRECTORY_KEY, configuredDataDirectory);
+    else localStorage.removeItem(DATA_DIRECTORY_KEY);
+    localStorage.setItem(THEME_KEY, theme);
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem(AUTO_REFRESH_KEY, String(autoRefreshEnabled));
+    localStorage.setItem(REFRESH_INTERVAL_KEY, String(refreshIntervalSeconds));
+    configureAutoRefresh();
+    settingsMessage = autoRefreshEnabled
+      ? `Настройки сохранены. Следующее автообновление — через ${refreshIntervalSeconds} сек.`
+      : "Настройки сохранены. Данные обновятся при переходе на другую страницу или на «Обзоре».";
+    render();
+  });
+
+  app?.querySelectorAll<HTMLButtonElement>("[data-theme-choice]").forEach((button) => {
+    button.addEventListener("click", () => {
+      themeDraft = button.dataset.themeChoice === "dark" ? "dark" : "light";
+      settingsMessage = "";
+      render();
+    });
+  });
+
+  app?.querySelectorAll<HTMLButtonElement>("[data-open-plan]").forEach((button) => {
+    button.addEventListener("click", () => {
+      selectedPlanId = button.dataset.openPlan ?? null;
+      screen = "detail";
+      render();
+      void refresh();
+    });
+  });
+
+  app?.querySelectorAll<HTMLButtonElement>("[data-back]").forEach((button) => {
+    button.addEventListener("click", () => {
+      screen = "overview";
+      selectedPlanId = null;
+      render();
+      void refresh();
+    });
+  });
+
+  app?.querySelectorAll<HTMLButtonElement>("[data-refresh]").forEach((button) => {
+    button.addEventListener("click", () => void refresh());
+  });
+
+  const chatFilter = app?.querySelector<HTMLSelectElement>("#chat-filter");
+  chatFilter?.addEventListener("change", () => {
+    selectedChat = chatFilter.value;
+    render();
+  });
+}
+
+function configureAutoRefresh(): void {
+  if (autoRefreshTimer !== null) {
+    window.clearInterval(autoRefreshTimer);
+    autoRefreshTimer = null;
+  }
+  if (autoRefreshEnabled) {
+    autoRefreshTimer = window.setInterval(() => void refresh(), refreshIntervalSeconds * 1000);
+  }
+}
+
+void refresh();
+configureAutoRefresh();
+document.addEventListener("visibilitychange", () => {
+  if (autoRefreshEnabled && document.visibilityState === "visible") void refresh();
+});
