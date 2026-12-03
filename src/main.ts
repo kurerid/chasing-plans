@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import "./styles.css";
+import { renderSelect, bindSelects } from "./components/select";
 import type { DashboardData, PlanStatus, PlanView, TaskStatus } from "./plan";
 
 type Screen = "overview" | "active" | "archive" | "detail" | "settings";
@@ -117,9 +118,15 @@ function filteredPlans(): PlanView[] {
 
 function renderNavItem(target: Screen, label: string, count?: number): string {
   const active = screen === target || (target === "active" && screen === "detail");
-  const icon = target === "overview" ? "◫" : target === "active" ? "◷" : target === "settings" ? "⚙" : "▤";
+  const icon = target === "overview"
+    ? '<rect x="3.5" y="3.5" width="7" height="7" rx="1"/><rect x="13.5" y="3.5" width="7" height="7" rx="1"/><rect x="3.5" y="13.5" width="7" height="7" rx="1"/><rect x="13.5" y="13.5" width="7" height="7" rx="1"/>'
+    : target === "active"
+      ? '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>'
+      : target === "settings"
+        ? '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.2 1-1.4 2.4-1.5-.6a7.5 7.5 0 0 1-1.8 1l-.2 1.6h-2.8l-.2-1.6a7.5 7.5 0 0 1-1.8-1l-1.5.6-1.4-2.4 1.2-1a7 7 0 0 1 0-2l-1.2-1 1.4-2.4 1.5.6a7.5 7.5 0 0 1 1.8-1l.2-1.6h2.8l.2 1.6a7.5 7.5 0 0 1 1.8 1l1.5-.6 1.4 2.4-1.2 1a7 7 0 0 1 0 2Z"/>'
+        : '<path d="M4 5.5h16v15H4zM8 3.5v4M16 3.5v4M4 10h16"/><path d="m8 14 2 2 5-5"/>';
   return `<button class="nav-item ${active ? "selected" : ""}" data-screen="${target}" type="button" ${active ? 'aria-current="page"' : ""}>
-    <span class="nav-mark" aria-hidden="true">${icon}</span>
+    <span class="nav-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icon}</svg></span>
     <span>${label}</span>${count === undefined ? "" : `<span class="nav-count">${count}</span>`}
   </button>`;
 }
@@ -152,7 +159,7 @@ function renderHeader(title: string, description: string): string {
     <div class="mobile-brand"><span class="brand-icon">CP</span>Chasing Plans</div>
     <div class="topbar-info"><span class="live-dot"></span><span class="refresh-time">Обновлено ${html(refreshed)}</span></div>
   </header>
-  <div class="page-heading"><div><div class="eyebrow">ПРОГРЕСС CODEX-АГЕНТОВ</div><h1>${html(title)}</h1><p>${html(description)}</p></div></div>`;
+  <div class="page-heading"><div><div class="eyebrow">РАБОЧАЯ СВОДКА</div><h1>${html(title)}</h1><p>${html(description)}</p></div></div>`;
 }
 
 function renderStats(): string {
@@ -165,19 +172,21 @@ function renderStats(): string {
 }
 
 function renderFilter(plans: PlanView[]): string {
-  const chats = allChats(plans);
-  return `<label class="filter-wrap"><span>Чат</span><select id="chat-filter" aria-label="Фильтр по чату">
-    <option value="all" ${selectedChat === "all" ? "selected" : ""}>Все чаты</option>
-    ${chats.map((chat) => `<option value="${html(chat)}" ${selectedChat === chat ? "selected" : ""}>${html(chat)}</option>`).join("")}
-  </select></label>`;
+  return renderSelect({
+    id: "chat-filter", label: "Чат", value: selectedChat,
+    options: [{ value: "all", label: "Все чаты" }, ...allChats(plans).map((chat) => ({ value: chat, label: chat }))],
+  });
 }
 
 function renderPlanStatusFilter(): string {
-  return `<label class="filter-wrap"><span>Статус</span><select id="plan-status-filter" aria-label="Фильтр по статусу">
-    <option value="all" ${selectedPlanStatus === "all" ? "selected" : ""}>Все статусы</option>
-    <option value="in_progress" ${selectedPlanStatus === "in_progress" ? "selected" : ""}>В работе</option>
-    <option value="blocked" ${selectedPlanStatus === "blocked" ? "selected" : ""}>С блокером</option>
-  </select></label>`;
+  return renderSelect({
+    id: "plan-status-filter", label: "Статус", value: selectedPlanStatus,
+    options: [
+      { value: "all", label: "Все статусы" },
+      { value: "in_progress", label: "В работе" },
+      { value: "blocked", label: "С блокером" },
+    ],
+  });
 }
 
 function renderPlanRow(plan: PlanView): string {
@@ -227,14 +236,14 @@ function renderRefreshButton(): string {
 
 function renderOverview(): string {
   const plans = filteredPlans();
-  return `${renderHeader("Обзор планов", "Следи за ходом работы агентов в одном месте.")}
+  return `<div class="overview-page">${renderHeader("Обзор", "Текущее состояние планов и задач агентов.")}
     ${renderStats()}
     ${renderDirectoryHint()}
-    <section class="plans-section">
+    <section class="plans-section overview-plans">
       <div class="section-heading"><div><h2>Планы в работе</h2><span>Активные и заблокированные</span></div><div class="overview-tools">${renderRefreshButton()}${renderFilter(visiblePlans())}</div></div>
       ${plans.length ? `<div class="plan-list">${plans.map(renderPlanRow).join("")}</div>` : `<div class="empty-state"><span class="empty-mark">—</span><strong>${selectedChat === "all" ? "Планов в работе пока нет." : "В этом чате планов в работе нет."}</strong><span>Когда агент сохранит JSON-план, он появится здесь.</span></div>`}
     </section>
-    ${renderReadErrors()}`;
+    ${renderReadErrors()}</div>`;
 }
 
 function renderSettings(): string {
@@ -440,9 +449,9 @@ function attachHandlers(): void {
     });
   });
 
-  const planStatusFilter = app?.querySelector<HTMLSelectElement>("#plan-status-filter");
-  planStatusFilter?.addEventListener("change", () => {
-    selectedPlanStatus = planStatusFilter.value as ActivePlanFilter;
+  if (app) bindSelects(app, (id, value) => {
+    if (id === "plan-status-filter") selectedPlanStatus = value as ActivePlanFilter;
+    if (id === "chat-filter") selectedChat = value;
     render();
   });
 
@@ -533,11 +542,7 @@ function attachHandlers(): void {
     button.addEventListener("click", () => void refresh());
   });
 
-  const chatFilter = app?.querySelector<HTMLSelectElement>("#chat-filter");
-  chatFilter?.addEventListener("change", () => {
-    selectedChat = chatFilter.value;
-    render();
-  });
+
 }
 
 function configureAutoRefresh(): void {
