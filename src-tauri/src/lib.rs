@@ -330,6 +330,72 @@ fn load_dashboard(
     })
 }
 
+#[tauri::command]
+fn archive_plan(
+    cache_state: State<'_, PlanCacheState>,
+    data_directory: Option<String>,
+    plan_id: String,
+) -> Result<(), String> {
+    if plan_id.trim().is_empty()
+        || plan_id == "."
+        || plan_id == ".."
+        || plan_id.contains('/')
+        || plan_id.contains('\\')
+        || Path::new(&plan_id).components().count() != 1
+        || Path::new(&plan_id).file_name().and_then(|name| name.to_str()) != Some(plan_id.as_str())
+    {
+        return Err("Некорректный идентификатор плана.".into());
+    }
+
+    let directory = plans_directory(data_directory)?;
+    if !directory.is_dir() {
+        return Err("Папка с планами недоступна.".into());
+    }
+    let file_name = format!("{plan_id}.json");
+    let path = directory.join(&file_name);
+    if path.file_name().and_then(|name| name.to_str()) != Some(file_name.as_str()) || !path.is_file() {
+        return Err("Файл плана не найден.".into());
+    }
+
+    let plan = read_plan(&path)?;
+    if plan.plan_id != plan_id {
+        return Err("Идентификатор плана не совпадает с содержимым файла.".into());
+    }
+    if !matches!(plan.status, PlanStatus::InProgress | PlanStatus::Blocked) {
+        return Err("В архив можно отправить только активный или заблокированный план.".into());
+    }
+
+    let source = fs::read_to_string(&path)
+        .map_err(|error| format!("Не удалось прочитать файл плана: {error}"))?;
+    let mut document: serde_json::Value = serde_json::from_str(&source)
+        .map_err(|error| format!("Некорректный JSON плана: {error}"))?;
+    let object = document
+        .as_object_mut()
+        .ok_or_else(|| "Корень JSON-плана должен быть объектом.".to_owned())?;
+    object.insert("status".into(), serde_json::Value::String("cancelled".into()));
+    object.insert(
+        "updated_at".into(),
+        serde_json::Value::String(current_utc_timestamp()),
+    );
+    let contents = serde_json::to_vec_pretty(&document)
+        .map_err(|error| format!("Не удалось подготовить план к записи: {error}"))?;
+    let temporary_path = directory.join(format!(".{file_name}.{}.tmp", std::process::id()));
+    fs::write(&temporary_path, contents)
+        .map_err(|error| format!("Не удалось записать временный файл плана: {error}"))?;
+    fs::rename(&temporary_path, &path)
+        .map_err(|error| format!("Не удалось обновить файл плана: {error}"))?;
+
+    let mut cache = cache_state
+        .0
+        .lock()
+        .map_err(|_| "Не удалось получить блокировку кеша планов.".to_owned())?;
+    if let Some(cache) = cache.as_mut() {
+        cache.files.remove(&file_name);
+        cache.dirty = true;
+    }
+    Ok(())
+}
+
 fn cache_directory_key(path: &Path) -> String {
     path.canonicalize()
         .unwrap_or_else(|_| path.to_path_buf())
@@ -344,6 +410,22 @@ fn modified_at_ns(metadata: &fs::Metadata) -> Option<u128> {
         .duration_since(UNIX_EPOCH)
         .ok()
         .map(|duration| duration.as_nanos())
+}
+
+fn current_utc_timestamp() -> String {
+    let seconds = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or_default();
+    let days = seconds.div_euclid(86_400);
+    let time_of_day = seconds.rem_euclid(86_400);
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        time_of_day / 3_600,
+        (time_of_day % 3_600) / 60,
+        time_of_day % 60,
+    )
 }
 
 fn load_plan_cache(app: &AppHandle, data_directory: String) -> PlanCache {
@@ -652,6 +734,19 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
+fn civil_from_days(days: i64) -> (i64, u32, u32) {
+    let adjusted_days = days + 719_468;
+    let era = if adjusted_days >= 0 { adjusted_days } else { adjusted_days - 146_096 } / 146_097;
+    let day_of_era = adjusted_days - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = month_index + if month_index < 10 { 3 } else { -9 };
+    (year + if month <= 2 { 1 } else { 0 }, month as u32, day as u32)
+}
+
 fn status_order(status: PlanStatus) -> u8 {
     match status {
         PlanStatus::InProgress => 0,
@@ -665,7 +760,7 @@ fn status_order(status: PlanStatus) -> u8 {
 pub fn run() {
     tauri::Builder::default()
         .manage(PlanCacheState::default())
-        .invoke_handler(tauri::generate_handler![load_dashboard])
+        .invoke_handler(tauri::generate_handler![load_dashboard, archive_plan])
         .run(tauri::generate_context!())
         .expect("ошибка запуска приложения Chasing Plans");
 }

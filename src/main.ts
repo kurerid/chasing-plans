@@ -79,6 +79,7 @@ let selectedPlanId: string | null = null;
 let selectedChat = "all";
 let selectedPlanStatus: ActivePlanFilter = "all";
 let requestInFlight = false;
+let archivingPlanId: string | null = null;
 let lastError = "";
 const DATA_DIRECTORY_KEY = "chasing-plans.data-directory";
 const THEME_KEY = "chasing-plans.theme";
@@ -423,8 +424,13 @@ function renderThemeEditor(): string {
 
 function renderPlanDetail(plan: PlanView): string {
   const tasks = plan.tasks;
+  const canArchive = plan.status === "in_progress" || plan.status === "blocked";
+  const isArchiving = archivingPlanId === plan.planId;
+  const archiveButton = canArchive
+    ? `<button class="icon-button archive-plan-button" data-archive-plan="${html(plan.planId)}" type="button" aria-label="Отменить и архивировать план" title="Отменить и архивировать план" ${isArchiving ? "disabled aria-busy=\"true\"" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4zM3 4h18v4H3zM9 11h6"/></svg></button>`
+    : "";
   return `${renderHeader("План", `${plan.project} · ${plan.repository}`)}
-    <div class="back-row"><button class="text-button" data-back="true" type="button">← Назад к планам</button><span class="plan-id">${html(plan.planId)}</span></div>
+    <div class="back-row"><button class="text-button" data-back="true" type="button">← Назад к планам</button><span class="detail-actions">${archiveButton}<span class="plan-id">${html(plan.planId)}</span></span></div>
     <section class="detail-panel">
       <div class="detail-top"><div><div class="detail-title-row"><h2>${html(plan.title)}</h2><span class="status-pill ${statusClass(plan.status)}"><i></i>${statusLabel(plan.status)}</span></div><div class="detail-context"><span>Чат: ${html(plan.chatTitle)}</span><b>·</b><span>Проект: ${html(plan.project)}</span><b>·</b><span>Репозиторий: ${html(plan.repository)}</span></div><div class="plan-description"><div class="plan-description-text">${html(plan.description)}</div><button class="description-toggle" data-plan-description-toggle type="button" aria-expanded="false">Развернуть</button></div></div><div class="detail-percent">${plan.progressPercent}<small>%</small></div></div>
       ${renderProgressBar(plan.progressPercent, plan.status, `Прогресс плана ${plan.title}`, "large")}
@@ -799,6 +805,31 @@ function attachHandlers(): void {
       selectedPlanId = null;
       render();
       void refresh();
+    });
+  });
+
+  app?.querySelectorAll<HTMLButtonElement>("[data-archive-plan]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const planId = button.dataset.archivePlan;
+      if (!planId || archivingPlanId) return;
+      if (!window.confirm("Отменить этот план и переместить его в архив?")) return;
+      archivingPlanId = planId;
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      try {
+        await invoke("archive_plan", { planId, dataDirectory: configuredDataDirectory || null });
+        screen = "archive";
+        selectedPlanId = null;
+        selectedChat = "all";
+        selectedPlanStatus = "all";
+        await refresh();
+      } catch (error) {
+        archivingPlanId = null;
+        lastError = `Не удалось архивировать план: ${String(error)}`;
+        render();
+      } finally {
+        archivingPlanId = null;
+      }
     });
   });
 

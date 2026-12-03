@@ -185,9 +185,18 @@ h1 { color: #23372a; font-size: 23px; line-height: 1.2; font-weight: 700; }
 .warning-panel code { color: #6f562c; }
 
 .back-row { display: flex; align-items: center; justify-content: space-between; margin: -4px 0 12px; }
+.detail-actions { display: flex; align-items: center; gap: 9px; }
 .text-button { padding: 4px 0; border: 0; background: transparent; color: #75a886; font-size: 10px; }
 .text-button:hover { color: #5a916c; }
 .plan-id { color: #90ae9a; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; }
+.archive-plan-button { width: 28px; height: 28px; color: var(--muted); }
+.archive-plan-button svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+:root:is([data-theme="light"], [data-theme="dark"], [data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"], [data-theme="custom"]) .archive-plan-button:hover {
+  border-color: var(--accent-border);
+  background: var(--surface-soft);
+  color: var(--accent);
+}
+.archive-plan-button:disabled { cursor: wait; opacity: .58; }
 .detail-panel { padding: 20px 21px 16px; border: 1px solid var(--line); border-radius: 10px; background: white; box-shadow: var(--shadow); }
 .detail-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .detail-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
