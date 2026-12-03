@@ -145,11 +145,6 @@ function renderSidebar(): string {
       <div class="nav-divider"></div>
       ${renderNavItem("settings", "Настройки")}
     </nav>
-    <div class="sidebar-bottom">
-      <div class="source-title">Источник данных</div>
-      <div class="source-path" title="${html(data?.dataDirectory)}">${html(data?.dataDirectory ?? "Загрузка…")}</div>
-      <div class="read-only"><span></span>Только чтение</div>
-    </div>
   </aside>`;
 }
 
@@ -159,7 +154,7 @@ function renderHeader(title: string, description: string): string {
     <div class="mobile-brand"><span class="brand-icon">CP</span>Chasing Plans</div>
     <div class="topbar-info"><span class="live-dot"></span><span class="refresh-time">Обновлено ${html(refreshed)}</span></div>
   </header>
-  <div class="page-heading"><div><div class="eyebrow">РАБОЧАЯ СВОДКА</div><h1>${html(title)}</h1><p>${html(description)}</p></div></div>`;
+  <div class="page-heading"><div><h1>${html(title)}</h1><p>${html(description)}</p></div></div>`;
 }
 
 function renderStats(): string {

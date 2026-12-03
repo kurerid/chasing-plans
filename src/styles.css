@@ -45,11 +45,7 @@ button:focus-visible, select:focus-visible { outline: 3px solid rgb(54 95 75 / 3
 .nav-mark { width: 18px; color: currentColor; text-align: center; font-size: 17px; line-height: 1; }
 .nav-count { margin-left: auto; min-width: 20px; padding: 2px 6px; border-radius: 10px; background: #f1f6f3; color: #769982; text-align: center; font-size: 10px; }
 .nav-item.selected .nav-count { background: #ebf3ee; color: #76aa87; }
-.sidebar-bottom { margin-top: auto; padding: 13px 10px 0; border-top: 1px solid var(--line); }
-.source-title { margin-bottom: 5px; color: #92b09c; font-size: 10px; }
-.source-path { overflow: hidden; color: #587c64; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
-.read-only { display: flex; align-items: center; gap: 6px; margin-top: 12px; color: #789b84; font-size: 10px; }
-.read-only span, .live-dot { width: 6px; height: 6px; border-radius: 50%; background: #42a979; }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: #42a979; }
 
 .content { width: min(1120px, calc(100% - 230px)); height: 100vh; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; margin: 0 auto; padding: 0 34px 42px; }
 .topbar { display: flex; height: 64px; align-items: center; justify-content: flex-end; gap: 13px; border-bottom: 1px solid #e9f2ec; color: var(--muted); font-size: 10px; }
@@ -60,7 +56,6 @@ button:focus-visible, select:focus-visible { outline: 3px solid rgb(54 95 75 / 3
 .icon-button:active { transform: rotate(45deg); }
 .mobile-brand { display: none; }
 .page-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 26px 0 20px; }
-.eyebrow { margin-bottom: 7px; color: #89aa94; font-size: 9px; font-weight: 700; letter-spacing: 1.2px; }
 h1, h2, p { margin: 0; }
 h1, h2 { font-family: Inter, "Segoe UI", sans-serif; letter-spacing: -.55px; }
 h1 { color: #23372a; font-size: 23px; line-height: 1.2; font-weight: 700; }
@@ -344,11 +339,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .nav-mark svg { width: 16px; height: 16px; }
 .nav-count { min-width: 20px; border-radius: 6px; background: #dfe2dc; color: #4f5952; font-size: 11px; font-variant-numeric: tabular-nums; }
 .nav-item.selected .nav-count { background: #cbd9cc; color: #244b38; }
-.sidebar-bottom { padding-top: 12px; border-color: var(--line); }
-.source-title { margin-bottom: 5px; color: #737c75; font-size: 11px; }
-.source-path { color: #4e5952; font-size: 10px; }
-.read-only { margin-top: 11px; color: #626d65; font-size: 11px; }
-.read-only span, .live-dot { width: 7px; height: 7px; background: #568262; }
+.live-dot { width: 7px; height: 7px; background: #568262; }
 
 .content { width: min(1260px, calc(100% - 218px)); padding: 0 40px 48px; }
 .topbar { height: 58px; border-color: var(--line); color: var(--muted); font-size: 12px; }
@@ -358,7 +349,6 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .icon-button:hover { background: var(--surface-soft); }
 .icon-button:active { transform: none; }
 .page-heading { padding: 30px 0 23px; }
-.eyebrow { margin-bottom: 5px; color: #667269; font-size: 10px; font-weight: 600; letter-spacing: .07em; }
 h1, h2 { font-family: inherit; letter-spacing: -.025em; }
 h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
 .page-heading p { margin-top: 7px; color: var(--muted); font-size: 13px; }
@@ -518,10 +508,6 @@ h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
 :root[data-theme="dark"] .nav-count { background: #303a33; color: #bac3bc; }
 :root[data-theme="dark"] .nav-item.selected .nav-count { background: #3a5140; color: #c9dfcb; }
 :root[data-theme="dark"] .nav-caption,
-:root[data-theme="dark"] .source-title,
-:root[data-theme="dark"] .source-path,
-:root[data-theme="dark"] .read-only,
-:root[data-theme="dark"] .eyebrow,
 :root[data-theme="dark"] .page-heading p,
 :root[data-theme="dark"] .stat-label,
 :root[data-theme="dark"] .stat-foot,
