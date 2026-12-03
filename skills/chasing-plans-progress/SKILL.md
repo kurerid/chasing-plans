@@ -44,7 +44,7 @@ Required plan fields:
 - `chat_title`: non-empty chat title when available; otherwise use a short relevant title. Do not invent a thread ID.
 - `project` and `repository`: non-empty names of the project and repository. Use available workspace details; do not guess if they cannot be established.
 - `status`: one of `in_progress`, `blocked`, `completed`, `cancelled`.
-- `updated_at`: current UTC time in ISO 8601 format ending in `Z` (for example, `2026-12-03T12:40:00Z`).
+- `updated_at`: current UTC time in the exact format `YYYY-MM-DDTHH:MM:SSZ` (for example, `2026-12-03T12:40:00Z`). The `T` between date and time and the trailing `Z` are required; a space separator, local time, timezone offset, or missing suffix is invalid.
 - `tasks`: an array of the developer's chosen tasks. It may be empty; do not invent tasks to fill it.
 
 Each task must contain:
@@ -58,6 +58,12 @@ Each task must contain:
 `last_update` is optional in the schema. Include or update it when a concise progress note is useful; do not treat it as a required field or as a replacement for plan/task descriptions. Do not add a progress percentage; the dashboard computes it from task statuses. No extra fields are allowed at the plan or task level. Preserve the schema's exact status values.
 
 ## Recording and maintaining a plan
+
+### Writing `updated_at`
+
+- Generate the timestamp from a timezone-aware UTC clock. For example, in Python use `datetime.now(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")`.
+- Do not construct the value from a local-time string or remove a timezone suffix from formatted output; this can leave a space in place of the required `T` or silently lose UTC information.
+- Before saving, validate that the value matches `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$` and parses as a real UTC datetime. Write the updated plan atomically only after validation.
 
 - Save the plan before or as substantive multi-step work begins when it should be tracked. The task list can be refined during the work; it does not need to be exhaustive upfront.
 - Use task statuses to reflect the developer's progress. Mark a task `done` when its work is complete. Mark a task `blocked` only when it cannot proceed, and record a useful blocker in `note` or `last_update` when available.
