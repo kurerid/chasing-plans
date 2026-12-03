@@ -719,6 +719,7 @@ function attachHandlers(): void {
     return draft;
   };
   const updateEditorPreview = (): void => {
+    if (!themeEditor) return;
     const preview = themeEditor?.querySelector<HTMLElement>(".theme-live-preview");
     const draft = syncThemeEditorDraft();
     if (!preview || !draft) return;
