@@ -112,6 +112,39 @@ function formatTime(value: string | number): string {
   }).format(date);
 }
 
+function russianCount(value: number, forms: [string, string, string]): string {
+  const lastTwoDigits = value % 100;
+  if (lastTwoDigits >= 11 && lastTwoDigits <= 14) return forms[2];
+  const lastDigit = value % 10;
+  return lastDigit === 1 ? forms[0] : lastDigit >= 2 && lastDigit <= 4 ? forms[1] : forms[2];
+}
+
+function formatEstimatedDuration(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "недоступно";
+  let remainingMinutes = Math.ceil(value / 60_000);
+  const days = Math.floor(remainingMinutes / (24 * 60));
+  remainingMinutes %= 24 * 60;
+  const hours = Math.floor(remainingMinutes / 60);
+  const minutes = remainingMinutes % 60;
+  const parts: string[] = [];
+  if (days) parts.push(`${days} ${russianCount(days, ["день", "дня", "дней"])}`);
+  if (hours) parts.push(`${hours} ${russianCount(hours, ["час", "часа", "часов"])}`);
+  if (minutes || parts.length === 0) parts.push(`${minutes} ${russianCount(minutes, ["минута", "минуты", "минут"])}`);
+  return parts.join(" ");
+}
+
+function taskSampleLabel(count: number): string {
+  const lastTwoDigits = count % 100;
+  return lastTwoDigits !== 11 && count % 10 === 1 ? "задаче" : "задачам";
+}
+
+function renderEstimate(plan: PlanView): string {
+  if (plan.estimatedRemainingMs === null || plan.estimatedRemainingMs === undefined) return "";
+  const duration = formatEstimatedDuration(plan.estimatedRemainingMs);
+  const sample = plan.timedCompletedTasks;
+  return `<span class="plan-eta">Осталось примерно ${html(duration)} · среднее по ${sample} ${taskSampleLabel(sample)}</span>`;
+}
+
 function allChats(plans: PlanView[]): string[] {
   return [...new Set(plans.map((plan) => plan.chatTitle).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b, "ru"),
@@ -212,6 +245,7 @@ function renderPlanRow(plan: PlanView): string {
       <span class="plan-title-line"><span class="plan-name">${html(plan.title)}</span><span class="status-pill ${status}"><i></i>${statusLabel(plan.status)}</span></span>
       <span class="plan-meta"><span>${html(plan.chatTitle)}</span><b>·</b><span>${html(plan.project)}</span><b>·</b><span>${html(plan.repository)}</span></span>
       <span class="plan-task-meta">${plan.completedTasks} из ${plan.totalTasks} задач выполнено${plan.blockedTasks ? ` · <em>${plan.blockedTasks} блокер${plan.blockedTasks === 1 ? "" : "а"}</em>` : ""}</span>
+      ${renderEstimate(plan)}
     </span>
     <span class="plan-progress"><span class="progress-caption"><span>Прогресс</span><b>${plan.progressPercent}%</b></span>${renderProgressBar(plan.progressPercent, plan.status, `Прогресс плана ${plan.title}`)}<span class="updated-caption">Обновлено ${html(formatTime(plan.updatedAt))}</span></span>
     <span class="row-chevron" aria-hidden="true">›</span>
@@ -336,6 +370,7 @@ function renderPlanDetail(plan: PlanView): string {
       <div class="detail-top"><div><div class="detail-title-row"><h2>${html(plan.title)}</h2><span class="status-pill ${statusClass(plan.status)}"><i></i>${statusLabel(plan.status)}</span></div><div class="detail-context"><span>Чат: ${html(plan.chatTitle)}</span><b>·</b><span>Проект: ${html(plan.project)}</span><b>·</b><span>Репозиторий: ${html(plan.repository)}</span></div><div class="plan-description"><div class="plan-description-text">${html(plan.description)}</div><button class="description-toggle" data-plan-description-toggle type="button" aria-expanded="false">Развернуть</button></div></div><div class="detail-percent">${plan.progressPercent}<small>%</small></div></div>
       ${renderProgressBar(plan.progressPercent, plan.status, `Прогресс плана ${plan.title}`, "large")}
       <div class="progress-summary">${plan.completedTasks} из ${plan.totalTasks} задач завершено${plan.blockedTasks ? ` · ${plan.blockedTasks} блокер${plan.blockedTasks === 1 ? "" : "а"}` : ""}</div>
+      ${plan.estimatedRemainingMs === null || plan.estimatedRemainingMs === undefined ? "" : `<div class="estimate-summary">${renderEstimate(plan)}</div>`}
       <div class="detail-separator"></div>
       <div class="section-heading task-heading"><div><h2>Задачи плана</h2><span>${tasks.length} всего</span></div></div>
       ${tasks.length ? `<div class="task-list">${tasks.map((task, index) => {

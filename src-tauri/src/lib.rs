@@ -54,6 +54,10 @@ struct TaskFile {
     status: TaskStatus,
     #[serde(default)]
     note: Option<String>,
+    #[serde(default)]
+    started_at: Option<String>,
+    #[serde(default)]
+    completed_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -64,6 +68,8 @@ struct TaskView {
     description: Option<String>,
     status: TaskStatus,
     note: Option<String>,
+    started_at: Option<String>,
+    completed_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -83,6 +89,8 @@ struct PlanView {
     total_tasks: usize,
     blocked_tasks: usize,
     progress_percent: u8,
+    timed_completed_tasks: usize,
+    estimated_remaining_ms: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -419,6 +427,39 @@ fn read_plan(path: &Path) -> Result<PlanView, String> {
     } else {
         ((completed_tasks * 100) / total_tasks) as u8
     };
+    let completed_durations_ms = plan
+        .tasks
+        .iter()
+        .filter(|task| task.status == TaskStatus::Done)
+        .filter_map(|task| {
+            let started_at = task.started_at.as_deref()?;
+            let completed_at = task.completed_at.as_deref()?;
+            let started_at = parse_utc_iso8601_ms(started_at, false)?;
+            let completed_at = parse_utc_iso8601_ms(completed_at, false)?;
+            completed_at.checked_sub(started_at).filter(|duration| *duration > 0)
+        })
+        .collect::<Vec<_>>();
+    let timed_completed_tasks = completed_durations_ms.len();
+    let estimated_remaining_ms = if timed_completed_tasks == 0
+        || completed_tasks == total_tasks
+        || plan.status == PlanStatus::Blocked
+        || plan.status == PlanStatus::Cancelled
+        || blocked_tasks > 0
+    {
+        None
+    } else {
+        let remaining_tasks = total_tasks.saturating_sub(completed_tasks) as i64;
+        completed_durations_ms
+            .iter()
+            .try_fold(0_i64, |total, duration| total.checked_add(*duration))
+            .and_then(|total_duration_ms| {
+                let average_duration_ms = total_duration_ms / timed_completed_tasks as i64;
+                (average_duration_ms > 0)
+                    .then_some(average_duration_ms)
+                    .and_then(|duration| duration.checked_mul(remaining_tasks))
+            })
+            .and_then(|duration| u64::try_from(duration).ok())
+    };
 
     Ok(PlanView {
         plan_id: plan.plan_id,
@@ -439,12 +480,16 @@ fn read_plan(path: &Path) -> Result<PlanView, String> {
                 description: task.description,
                 status: task.status,
                 note: task.note,
+                started_at: task.started_at,
+                completed_at: task.completed_at,
             })
             .collect(),
         completed_tasks,
         total_tasks,
         blocked_tasks,
         progress_percent,
+        timed_completed_tasks,
+        estimated_remaining_ms,
     })
 }
 
@@ -501,12 +546,33 @@ fn validate_plan(plan: &PlanFile) -> Result<(), String> {
         if !task_ids.insert(task.id.as_str()) {
             return Err(format!("Повторяется id задачи `{}`.", task.id));
         }
+        let started_at = match task.started_at.as_deref() {
+            Some(value) => Some(parse_utc_iso8601_ms(value, false).ok_or_else(|| {
+                format!("Поле `started_at` задачи `{}` должно быть UTC ISO 8601 временем с суффиксом Z.", task.id)
+            })?),
+            None => None,
+        };
+        let completed_at = match task.completed_at.as_deref() {
+            Some(value) => Some(parse_utc_iso8601_ms(value, false).ok_or_else(|| {
+                format!("Поле `completed_at` задачи `{}` должно быть UTC ISO 8601 временем с суффиксом Z.", task.id)
+            })?),
+            None => None,
+        };
+        if let (Some(started_at), Some(completed_at)) = (started_at, completed_at) {
+            if completed_at < started_at {
+                return Err(format!("Время завершения задачи `{}` не может быть раньше времени начала.", task.id));
+            }
+        }
     }
 
     Ok(())
 }
 
 fn is_utc_iso8601(value: &str) -> bool {
+    parse_utc_iso8601_ms(value, true).is_some()
+}
+
+fn parse_utc_iso8601_ms(value: &str, allow_submillisecond_precision: bool) -> Option<i64> {
     let bytes = value.as_bytes();
     if !value.is_ascii()
         || bytes.len() < 20
@@ -516,23 +582,74 @@ fn is_utc_iso8601(value: &str) -> bool {
         || bytes[13] != b':'
         || bytes[16] != b':'
     {
-        return false;
+        return None;
     }
 
     for (start, end) in [(0, 4), (5, 7), (8, 10), (11, 13), (14, 16), (17, 19)] {
         if !bytes[start..end].iter().all(|byte| byte.is_ascii_digit()) {
-            return false;
+            return None;
         }
     }
-
-    match &value[19..] {
-        "Z" => true,
+    let fraction = &value[19..];
+    let fraction_ms = match fraction {
+        "Z" => 0,
         fraction if fraction.starts_with('.') && fraction.ends_with('Z') => {
             let digits = &fraction[1..fraction.len() - 1];
-            !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())
+            if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            if !allow_submillisecond_precision && digits.len() > 3 {
+                return None;
+            }
+            digits
+                .chars()
+                .take(3)
+                .fold(0, |milliseconds, digit| milliseconds * 10 + digit.to_digit(10).unwrap() as i64)
+                * 10_i64.pow(3_u32.saturating_sub(digits.len().min(3) as u32))
         }
-        _ => false,
+        _ => return None,
+    };
+    let year = value[0..4].parse::<i64>().ok()?;
+    let month = value[5..7].parse::<u32>().ok()?;
+    let day = value[8..10].parse::<u32>().ok()?;
+    let hour = value[11..13].parse::<i64>().ok()?;
+    let minute = value[14..16].parse::<i64>().ok()?;
+    let second = value[17..19].parse::<i64>().ok()?;
+    if !(1..=12).contains(&month)
+        || day == 0
+        || day > days_in_month(year, month)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
     }
+    let days = days_from_civil(year, month, day);
+    days.checked_mul(86_400)?
+        .checked_add(hour.checked_mul(3_600)?)?
+        .checked_add(minute.checked_mul(60)?)?
+        .checked_add(second)?
+        .checked_mul(1_000)?
+        .checked_add(fraction_ms)
+}
+
+fn days_in_month(year: i64, month: u32) -> u32 {
+    match month {
+        4 | 6 | 9 | 11 => 30,
+        2 if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) => 29,
+        2 => 28,
+        _ => 31,
+    }
+}
+
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let adjusted_year = year - if month <= 2 { 1 } else { 0 };
+    let era = if adjusted_year >= 0 { adjusted_year } else { adjusted_year - 399 } / 400;
+    let year_of_era = adjusted_year - era * 400;
+    let adjusted_month = i64::from(month) + if month > 2 { -3 } else { 9 };
+    let day_of_year = (153 * adjusted_month + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 fn status_order(status: PlanStatus) -> u8 {

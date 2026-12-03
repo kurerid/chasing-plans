@@ -96,6 +96,7 @@ h1 { color: #23372a; font-size: 23px; line-height: 1.2; font-weight: 700; }
 .plan-meta b { color: #c1d3c7; font-weight: 400; }
 .plan-task-meta { font-size: 8px; }
 .plan-task-meta em { color: var(--amber); font-style: normal; }
+.plan-eta { display: block; margin-top: 4px; color: #63806b; font-size: 8px; }
 .status-pill { display: inline-flex; flex: none; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 20px; background: #f2f7f4; color: #73977f; font-size: 8px; font-weight: 600; white-space: nowrap; }
 .status-pill i { width: 5px; height: 5px; border-radius: 50%; background: #9ab7a4; }
 .status-pill.active { background: var(--accent-soft); color: #7faf8f; }
@@ -205,6 +206,7 @@ h1 { color: #23372a; font-size: 23px; line-height: 1.2; font-weight: 700; }
 .detail-percent small { font-size: 14px; }
 .shared-progress-bar.large { margin-top: 18px; }
 .progress-summary { margin-top: 7px; color: #8ba995; font-size: 9px; }
+.estimate-summary { margin-top: 7px; }
 .detail-separator { height: 1px; margin: 18px 0 15px; background: #eef4f0; }
 .task-heading { margin-bottom: 7px; }
 .task-list { border-top: 1px solid #eef4f0; }
@@ -388,6 +390,7 @@ h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
 .plan-meta, .plan-task-meta { gap: 7px; margin-top: 5px; color: #68736b; font-size: 11px; }
 .plan-meta b { color: #9da69e; }
 .plan-task-meta { font-size: 11px; }
+.plan-eta { margin-top: 5px; color: #4f6957; font-size: 11px; }
 .status-pill { gap: 6px; padding: 3px 7px; border: 1px solid #d5dad3; border-radius: 6px; background: #ecefea; color: #566158; font-size: 10px; font-weight: 580; }
 .status-pill i { width: 6px; height: 6px; background: #89938b; }
 .status-pill.active { border-color: #c7d7ca; background: #e4ece5; color: #305a40; }
@@ -451,6 +454,7 @@ h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
 .description-toggle { color: var(--accent); font-size: 11px; }
 .detail-percent { color: var(--accent); font-family: inherit; font-size: 30px; font-weight: 640; letter-spacing: -.03em; }
 .progress-summary { color: var(--muted); font-size: 11px; }
+.estimate-summary { margin-top: 8px; }
 .detail-separator { background: var(--line); }
 .task-list { border-top-color: var(--line); }
 .task-row { border-bottom-color: var(--line); }

@@ -7,6 +7,8 @@ export interface TaskView {
   description?: string | null;
   status: TaskStatus;
   note?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
 }
 
 export interface PlanView {
@@ -24,6 +26,8 @@ export interface PlanView {
   totalTasks: number;
   blockedTasks: number;
   progressPercent: number;
+  timedCompletedTasks: number;
+  estimatedRemainingMs?: number | null;
 }
 
 export interface PlanReadError {

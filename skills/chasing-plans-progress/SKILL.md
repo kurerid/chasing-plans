@@ -10,7 +10,7 @@ Use this skill when a developer wants a multi-step effort represented in the Cha
 ## Planning should stay developer-led
 
 - If the developer already has tasks or an existing plan, preserve their intent, wording, order, and chosen level of detail. Do not silently split, combine, rename, reorder, or expand tasks.
-- If the developer asks for help decomposing a larger request, help choose a useful breakdown at the granularity they prefer. There is no required number or size of tasks. Do not invent work just to make a plan look more complete.
+- If the developer asks for help decomposing a larger request, help choose a useful breakdown at the granularity they prefer. There is no required number or size of tasks: a plan can contain three tasks, 34 tasks, or any other useful number. Do not invent work just to make a plan look more complete.
 - Plans may evolve as the work becomes clearer. Add, remove, or adjust tasks to reflect the developer's decisions, and retain stable IDs for tasks that continue.
 - Keep the developer's voice and terminology. Do not rewrite prose to match the examples in this skill. Descriptions may be brief or detailed; add only information needed to preserve the intended meaning and support the requested work.
 - Ask a question only when essential information is missing and cannot be represented faithfully. Do not require approval of the plan before authorized work begins.
@@ -51,9 +51,10 @@ Each task must contain:
 
 - `id`: non-empty and unique within the plan. Preserve the ID when continuing the same task.
 - `title`: non-empty and in the developer's terminology and style.
-- `description`: non-empty for schema version 2. Keep the developer's wording and chosen level of detail. When authoring text for them, state only what is needed to convey the intended task; no fixed length or description template is required.
+- `description`: non-empty for schema version 2. Keep the developer's wording and chosen level of detail. When authoring text for them, state the concrete work, relevant constraints, and expected result; include a short sequence of execution steps when that helps the agent complete the task. No fixed length or description template is required.
 - `status`: one of `todo`, `in_progress`, `blocked`, `done`.
 - `note`: optional short context, such as a blocker. Do not use it as a substitute for the task description.
+- `started_at` and `completed_at`: optional UTC timestamps in the format `YYYY-MM-DDTHH:MM:SSZ` or with up to three fractional digits before `Z` (milliseconds). They must match `^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$`. Set `started_at` when work on the task begins and `completed_at` when it is marked `done`; keep `completed_at` later than `started_at`. The dashboard uses timed completed tasks to estimate the remaining work duration.
 
 `last_update` is optional in the schema. Include or update it when a concise progress note is useful; do not treat it as a required field or as a replacement for plan/task descriptions. Do not add a progress percentage; the dashboard computes it from task statuses. No extra fields are allowed at the plan or task level. Preserve the schema's exact status values.
 
@@ -67,6 +68,7 @@ Each task must contain:
 
 - Save the plan before or as substantive multi-step work begins when it should be tracked. The task list can be refined during the work; it does not need to be exhaustive upfront.
 - Use task statuses to reflect the developer's progress. Mark a task `done` when its work is complete. Mark a task `blocked` only when it cannot proceed, and record a useful blocker in `note` or `last_update` when available.
+- When tracking task duration, record `started_at` once when starting the task and `completed_at` once when completing it. Do not guess timestamps for work that was not observed.
 - Set the plan to `blocked` only when no meaningful plan work can continue. If some tasks can proceed, keep the plan `in_progress`.
 - Mark the plan `completed` when all planned work is complete; use `cancelled` only when the developer cancels the effort.
 - Refresh `updated_at` whenever the plan changes. Preserve existing plan content and task IDs unless the developer changes scope.
@@ -91,8 +93,10 @@ This example illustrates the JSON field names and status values only. Its task b
     {
       "id": "form",
       "title": "Сохранение формы при смене роли",
-      "description": "Не терять введённые значения при переключении роли.",
-      "status": "todo"
+      "description": "Сохранить введённые значения при переключении роли и проверить возврат к исходной роли.",
+      "status": "done",
+      "started_at": "2026-12-03T12:40:00Z",
+      "completed_at": "2026-12-03T12:52:00Z"
     }
   ]
 }
