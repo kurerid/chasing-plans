@@ -3,8 +3,72 @@ import "./styles.css";
 import { renderSelect, bindSelects } from "./components/select";
 import type { DashboardData, PlanStatus, PlanView, TaskStatus } from "./plan";
 
-type Screen = "overview" | "active" | "archive" | "detail" | "settings";
+type Screen = "overview" | "active" | "archive" | "detail" | "settings" | "theme-editor";
 type ActivePlanFilter = "all" | "in_progress" | "blocked";
+
+const THEME_OPTIONS = [
+  { id: "light", label: "Светлая", description: "Светлый фон и карточки", previewClass: "light-preview" },
+  { id: "dark", label: "Тёмная", description: "Тёмный фон и карточки", previewClass: "dark-preview" },
+  { id: "github", label: "GitHub", description: "Контрастная тема GitHub Dark", previewClass: "github-preview" },
+  { id: "one-dark-pro", label: "One Dark Pro", description: "Классическая палитра Atom", previewClass: "one-dark-pro-preview" },
+  { id: "dracula", label: "Dracula", description: "Тёмная фиолетовая палитра", previewClass: "dracula-preview" },
+  { id: "atom-one-dark", label: "Atom One Dark", description: "Оригинальная тема Atom", previewClass: "atom-one-dark-preview" },
+  { id: "ayu", label: "Ayu", description: "Тёплая ночная палитра", previewClass: "ayu-preview" },
+] as const;
+
+type BuiltInThemeId = (typeof THEME_OPTIONS)[number]["id"];
+type ThemeId = BuiltInThemeId | "custom";
+const CUSTOM_THEME_KEY = "chasing-plans.custom-theme";
+const CUSTOM_COLOR_FIELDS = [
+  ["ink", "Основной текст"], ["muted", "Приглушённый текст"], ["line", "Границы"],
+  ["surface", "Карточки"], ["surfaceSoft", "Мягкий фон"], ["pageBg", "Фон страницы"],
+  ["accent", "Акцент"], ["accentSoft", "Мягкий акцент"], ["green", "Успех"],
+  ["greenSoft", "Мягкий успех"], ["amber", "Предупреждение"], ["amberSoft", "Мягкое предупреждение"],
+  ["red", "Ошибка"], ["controlBorder", "Границы элементов"], ["accentBorder", "Акцентные границы"],
+] as const;
+type CustomColorKey = (typeof CUSTOM_COLOR_FIELDS)[number][0];
+type CustomTheme = { version: 1; name: string; colors: Record<CustomColorKey, string> };
+type ThemeEditorDraft = { name: string; colors: Record<CustomColorKey, string> };
+const DEFAULT_CUSTOM_COLORS: Record<CustomColorKey, string> = {
+  ink: "#e6edf3", muted: "#8b949e", line: "#30363d", surface: "#161b22", surfaceSoft: "#21262d",
+  pageBg: "#0d1117", accent: "#58a6ff", accentSoft: "#1f3b5b", green: "#3fb950", greenSoft: "#183d2a",
+  amber: "#d29922", amberSoft: "#3d2e10", red: "#f85149", controlBorder: "#484f58", accentBorder: "#388bfd",
+};
+
+function isThemeId(value: string | null): value is ThemeId {
+  return value === "custom" || THEME_OPTIONS.some((themeOption) => themeOption.id === value);
+}
+
+function normalizeColor(value: unknown): string | null {
+  if (typeof value !== "string" || !/^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value)) return null;
+  const hex = value.slice(1);
+  return `#${(hex.length === 3 ? [...hex].map((character) => character + character).join("") : hex).toUpperCase()}`;
+}
+
+function parseCustomTheme(value: unknown): CustomTheme | null {
+  if (!value || typeof value !== "object") return null;
+  const candidate = value as { version?: unknown; name?: unknown; colors?: unknown };
+  if (candidate.version !== 1 || typeof candidate.name !== "string" || !candidate.name.trim() || candidate.name.trim().length > 80 || !candidate.colors || typeof candidate.colors !== "object") return null;
+  const colors = {} as Record<CustomColorKey, string>;
+  for (const [key] of CUSTOM_COLOR_FIELDS) {
+    const color = normalizeColor((candidate.colors as Record<string, unknown>)[key]);
+    if (!color) return null;
+    colors[key] = color;
+  }
+  return { version: 1, name: candidate.name.trim(), colors };
+}
+
+function loadCustomTheme(): CustomTheme | null {
+  try { return parseCustomTheme(JSON.parse(localStorage.getItem(CUSTOM_THEME_KEY) ?? "null")); } catch { return null; }
+}
+
+function createThemeEditorDraft(source?: CustomTheme | null): ThemeEditorDraft {
+  return { name: source?.name ?? "Моя тема", colors: { ...(source?.colors ?? DEFAULT_CUSTOM_COLORS) } };
+}
+
+function colorProperties(colors: Record<CustomColorKey, string>): string {
+  return CUSTOM_COLOR_FIELDS.map(([key]) => `--${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}:${colors[key]}`).join(";");
+}
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("Не найден корневой элемент приложения.");
@@ -16,11 +80,6 @@ let selectedChat = "all";
 let selectedPlanStatus: ActivePlanFilter = "all";
 let requestInFlight = false;
 let lastError = "";
-let settingsMessage = "";
-let dataDirectoryDraft: string | null = null;
-let autoRefreshDraft: boolean | null = null;
-let refreshIntervalDraft: string | null = null;
-let themeDraft: "light" | "dark" | null = null;
 const DATA_DIRECTORY_KEY = "chasing-plans.data-directory";
 const THEME_KEY = "chasing-plans.theme";
 const AUTO_REFRESH_KEY = "chasing-plans.auto-refresh";
@@ -33,7 +92,10 @@ const SIDEBAR_COMPACT_THRESHOLD = 179;
 const SIDEBAR_DEFAULT_WIDTH = 218;
 const SIDEBAR_MAX_WIDTH = 360;
 let configuredDataDirectory = localStorage.getItem(DATA_DIRECTORY_KEY) ?? "";
-let theme: "light" | "dark" = localStorage.getItem(THEME_KEY) === "dark" ? "dark" : "light";
+let customTheme = loadCustomTheme();
+let themeEditorDraft: ThemeEditorDraft | null = null;
+const storedTheme = localStorage.getItem(THEME_KEY);
+let theme: ThemeId = isThemeId(storedTheme) && (storedTheme !== "custom" || customTheme) ? storedTheme : "light";
 let autoRefreshEnabled = localStorage.getItem(AUTO_REFRESH_KEY) !== "false";
 const storedSidebarWidth = Number.parseInt(localStorage.getItem(SIDEBAR_WIDTH_KEY) ?? "", 10);
 let sidebarWidth = Number.isFinite(storedSidebarWidth)
@@ -54,7 +116,18 @@ let refreshIntervalSeconds = Number.isFinite(storedInterval) && storedInterval >
   ? storedInterval
   : 3;
 let autoRefreshTimer: number | null = null;
-document.documentElement.dataset.theme = theme;
+
+function applyTheme(nextTheme: ThemeId): void {
+  for (const [key] of CUSTOM_COLOR_FIELDS) document.documentElement.style.removeProperty(`--${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`);
+  if (nextTheme === "custom" && customTheme) {
+    for (const [key] of CUSTOM_COLOR_FIELDS) {
+      document.documentElement.style.setProperty(`--${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`, customTheme.colors[key]);
+    }
+  }
+  document.documentElement.dataset.theme = nextTheme;
+}
+
+applyTheme(theme);
 
 const html = (value: string | null | undefined): string =>
   (value ?? "").replace(/[&<>"']/g, (character) => {
@@ -297,69 +370,55 @@ function renderOverview(): string {
 }
 
 function renderSettings(): string {
-  const sourcePath = dataDirectoryDraft !== null
-    ? dataDirectoryDraft
-    : configuredDataDirectory;
-  const formAutoRefresh = autoRefreshDraft ?? autoRefreshEnabled;
-  const formInterval = refreshIntervalDraft ?? String(refreshIntervalSeconds);
-  const formTheme = themeDraft ?? theme;
-  const canSave = hasSettingsChanges(sourcePath, formAutoRefresh, formInterval, formTheme);
+  const customThemeOption = customTheme
+    ? `<button class="theme-option ${theme === "custom" ? "selected" : ""}" data-theme-choice="custom" type="button" aria-pressed="${theme === "custom"}"><span class="theme-preview custom-preview" style="${colorProperties(customTheme.colors)}" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>${html(customTheme.name)}</strong><small>Пользовательская палитра</small></span><span class="theme-check" aria-hidden="true">✓</span></button>`
+    : "";
   return `${renderHeader("Настройки", "Настрой папку с планами и внешний вид приложения.")}
-    <form id="settings-form" class="settings-panel">
+    <section id="settings-form" class="settings-panel">
       <div class="settings-section">
         <div class="settings-section-heading"><span class="settings-icon" aria-hidden="true">▤</span><div><h2>Источник данных</h2><p>Папка, в которой приложение ищет JSON-файлы планов.</p></div></div>
         <div class="settings-group">
           <label class="setting-label" for="data-directory">Путь к папке</label>
-          <input id="data-directory" class="setting-input" type="text" autocomplete="off" spellcheck="false" placeholder="/path/to/plans/directory" value="${html(sourcePath)}">
+          <input id="data-directory" class="setting-input" type="text" autocomplete="off" spellcheck="false" placeholder="/path/to/plans/directory" value="${html(configuredDataDirectory)}">
           <div class="settings-actions"><button class="secondary-button" data-reset-directory type="button">Очистить путь</button></div>
           <div class="setting-help">Укажи абсолютный путь к папке с JSON-файлами планов.</div>
         </div>
       </div>
       <div class="settings-divider"></div>
       <div class="settings-section">
-        <div class="settings-section-heading"><span class="settings-icon" aria-hidden="true">◐</span><div><h2>Тема приложения</h2><p>Выбери оформление, которое будет применено после сохранения.</p></div></div>
-        <div class="theme-options" role="group" aria-label="Тема приложения">
-          <button class="theme-option ${formTheme === "light" ? "selected" : ""}" data-theme-choice="light" type="button" aria-pressed="${formTheme === "light"}"><span class="theme-preview light-preview" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>Светлая</strong><small>Светлый фон и карточки</small></span><span class="theme-check" aria-hidden="true">✓</span></button>
-          <button class="theme-option ${formTheme === "dark" ? "selected" : ""}" data-theme-choice="dark" type="button" aria-pressed="${formTheme === "dark"}"><span class="theme-preview dark-preview" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>Тёмная</strong><small>Тёмный фон и карточки</small></span><span class="theme-check" aria-hidden="true">✓</span></button>
-        </div>
+        <div class="settings-section-heading"><span class="settings-icon" aria-hidden="true">◐</span><div><h2>Тема приложения</h2><p>Выбери оформление. Изменение сохранится сразу.</p></div></div>
+        <div class="theme-options" role="group" aria-label="Тема приложения">${THEME_OPTIONS.map((themeOption) => `<button class="theme-option ${theme === themeOption.id ? "selected" : ""}" data-theme-choice="${themeOption.id}" type="button" aria-pressed="${theme === themeOption.id}"><span class="theme-preview ${themeOption.previewClass}" aria-hidden="true"><i></i><i></i><i></i></span><span><strong>${themeOption.label}</strong><small>${themeOption.description}</small></span><span class="theme-check" aria-hidden="true">✓</span></button>`).join("")}${customThemeOption}<button class="theme-option theme-add-option" data-open-theme-editor type="button"><span class="theme-preview add-theme-preview" aria-hidden="true">+</span><span><strong>Добавить свою тему</strong><small>Настроить цвета или загрузить JSON</small></span><span class="theme-check" aria-hidden="true">›</span></button></div>
       </div>
       <div class="settings-divider"></div>
       <div class="settings-section">
         <div class="settings-section-heading"><span class="settings-icon" aria-hidden="true">↻</span><div><h2>Автоматическое обновление</h2><p>Периодически перечитывать JSON-файлы из выбранной папки.</p></div></div>
         <div class="settings-group polling-form">
-          <label class="polling-toggle"><input id="auto-refresh-enabled" type="checkbox" ${formAutoRefresh ? "checked" : ""}><span><strong>Включить автоматический опрос</strong><small>Если выключить, планы обновятся при переходе между страницами или вручную на странице «Обзор».</small></span></label>
+          <label class="polling-toggle"><input id="auto-refresh-enabled" type="checkbox" ${autoRefreshEnabled ? "checked" : ""}><span><strong>Включить автоматический опрос</strong><small>Если выключить, планы обновятся при переходе между страницами или вручную на странице «Обзор».</small></span></label>
           <label class="setting-label interval-label" for="refresh-interval">Интервал опроса</label>
-          <div class="interval-control"><input id="refresh-interval" class="setting-input interval-input" type="number" min="1" max="86400" step="1" value="${html(formInterval)}" ${formAutoRefresh ? "" : "disabled"}><span>секунд</span></div>
+          <div class="interval-control"><input id="refresh-interval" class="setting-input interval-input" type="number" min="1" max="86400" step="1" value="${refreshIntervalSeconds}" ${autoRefreshEnabled ? "" : "disabled"}><span>секунд</span></div>
           <div class="setting-help">Минимальный интервал — 1 секунда, максимальный — 86 400 секунд.</div>
+          <p id="refresh-interval-message" class="settings-message settings-error" role="status" hidden></p>
         </div>
       </div>
-      <footer class="settings-footer"><span class="settings-message" role="status">${html(settingsMessage)}</span><button class="primary-button" type="submit" ${canSave ? "" : "disabled"}>Сохранить</button></footer>
-    </form>
+    </section>
     ${renderReadErrors()}`;
 }
 
-function hasSettingsChanges(sourcePath: string, autoRefresh: boolean, interval: string, selectedTheme: "light" | "dark"): boolean {
-  const normalizedPath = sourcePath.trim();
-  const activePath = configuredDataDirectory || data?.dataDirectory || "";
-  const sourceUnchanged = normalizedPath
-    ? normalizedPath === activePath
-    : configuredDataDirectory === "";
-  const intervalUnchanged = interval.trim() !== "" && Number(interval) === refreshIntervalSeconds;
-  return !(
-    sourceUnchanged &&
-    autoRefresh === autoRefreshEnabled &&
-    intervalUnchanged &&
-    selectedTheme === theme
-  );
-}
-
-function updateSettingsSaveButton(): void {
-  const form = app?.querySelector<HTMLFormElement>("#settings-form");
-  const saveButton = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
-  const path = form?.querySelector<HTMLInputElement>("#data-directory")?.value ?? "";
-  const enabled = form?.querySelector<HTMLInputElement>("#auto-refresh-enabled")?.checked ?? autoRefreshEnabled;
-  const interval = form?.querySelector<HTMLInputElement>("#refresh-interval")?.value ?? String(refreshIntervalSeconds);
-  if (saveButton) saveButton.disabled = !hasSettingsChanges(path, enabled, interval, themeDraft ?? theme);
+function renderThemeEditor(): string {
+  const draft = themeEditorDraft ?? createThemeEditorDraft(customTheme);
+  const previewStyle = colorProperties(draft.colors);
+  const fields = CUSTOM_COLOR_FIELDS.map(([key, label]) => `<label class="theme-color-field"><span>${label}</span><input data-custom-color="${key}" type="color" value="${draft.colors[key]}"><output>${draft.colors[key]}</output></label>`).join("");
+  return `${renderHeader("Своя тема", "Настрой палитру, посмотри результат и сохрани её в приложении.")}
+    <div class="back-row"><button class="text-button" data-theme-editor-back type="button">← Назад к настройкам</button></div>
+    <form id="theme-editor" class="settings-panel theme-editor-panel">
+      <div class="settings-section-heading"><span class="settings-icon" aria-hidden="true">◑</span><div><h2>Пользовательская тема</h2><p>Тема хранится только на этом устройстве.</p></div></div>
+      <div class="theme-editor-name"><label class="setting-label" for="custom-theme-name">Название темы</label><input id="custom-theme-name" class="setting-input" maxlength="80" value="${html(draft.name)}"></div>
+      <section class="theme-live-preview" style="${previewStyle}" aria-label="Предпросмотр темы"><span class="theme-live-preview-label">Предпросмотр</span><strong>Заголовок и основной текст</strong><span>Приглушённый текст и детали интерфейса</span><button type="button">Акцентная кнопка</button></section>
+      <div class="theme-color-grid">${fields}</div>
+      <div class="theme-import-export"><label class="secondary-button import-theme-button">Загрузить JSON<input id="custom-theme-import" type="file" accept="application/json,.json" hidden></label><button class="secondary-button" data-export-custom-theme type="button">Скачать JSON</button><button class="primary-button" type="submit">Сохранить и применить</button></div>
+      <p id="theme-editor-message" class="settings-message" role="status" hidden></p>
+      <p class="setting-help">JSON содержит версию, название и все цвета палитры в формате <code>#RRGGBB</code>.</p>
+    </form>`;
 }
 
 function renderPlanDetail(plan: PlanView): string {
@@ -388,6 +447,10 @@ function renderPlanDetail(plan: PlanView): string {
 
 function render(): void {
   if (!app) return;
+  const previousContent = (screen === "settings" || screen === "theme-editor")
+    ? app.querySelector<HTMLElement>(".content")
+    : null;
+  const previousScrollTop = previousContent?.scrollTop ?? 0;
   if (!data) {
     app.innerHTML = `<div class="loading-screen"><span class="spinner"></span><strong>Загружаю планы агентов…</strong>${lastError ? `<p>${html(lastError)}</p><button class="primary-button" data-refresh="true" type="button">Повторить</button>` : ""}</div>`;
     return;
@@ -399,6 +462,8 @@ function render(): void {
   let page: string;
   if (screen === "settings") {
     page = renderSettings();
+  } else if (screen === "theme-editor") {
+    page = renderThemeEditor();
   } else if (screen === "detail" && selectedPlan) {
     page = renderPlanDetail(selectedPlan);
   } else if (screen === "active") {
@@ -416,6 +481,7 @@ function render(): void {
   const sidebarCompact = sidebarWidth === SIDEBAR_MIN_WIDTH;
   app.innerHTML = `<div class="app-shell ${sidebarCompact ? "sidebar-compact" : ""}" style="--sidebar-width: ${sidebarWidth}px">${renderSidebar()}<div class="sidebar-resizer" data-sidebar-resizer role="separator" aria-orientation="vertical" aria-label="Изменить ширину сайдбара" aria-valuemin="${SIDEBAR_MIN_WIDTH}" aria-valuemax="${SIDEBAR_MAX_WIDTH}" aria-valuenow="${sidebarWidth}" tabindex="0"></div><main class="content">${page}</main></div>`;
   attachHandlers();
+  if (previousContent) app.querySelector<HTMLElement>(".content")?.scrollTo(0, previousScrollTop);
 }
 
 async function refresh(): Promise<void> {
@@ -562,67 +628,158 @@ function attachHandlers(): void {
     render();
   });
 
-  const settingsForm = app?.querySelector<HTMLFormElement>("#settings-form");
-  settingsForm?.querySelector<HTMLInputElement>("#data-directory")?.addEventListener("input", (event) => {
-    dataDirectoryDraft = (event.currentTarget as HTMLInputElement).value;
-    settingsMessage = "";
-    updateSettingsSaveButton();
+  const settingsForm = app?.querySelector<HTMLElement>("#settings-form");
+  const dataDirectoryInput = settingsForm?.querySelector<HTMLInputElement>("#data-directory");
+  dataDirectoryInput?.addEventListener("change", () => {
+    const nextDirectory = dataDirectoryInput.value.trim();
+    dataDirectoryInput.value = nextDirectory;
+    if (nextDirectory === configuredDataDirectory) return;
+    configuredDataDirectory = nextDirectory;
+    if (configuredDataDirectory) localStorage.setItem(DATA_DIRECTORY_KEY, configuredDataDirectory);
+    else localStorage.removeItem(DATA_DIRECTORY_KEY);
+    void refresh();
   });
   app?.querySelector<HTMLButtonElement>("[data-reset-directory]")?.addEventListener("click", () => {
-    dataDirectoryDraft = "";
-    settingsMessage = "";
-    render();
+    if (!configuredDataDirectory) return;
+    configuredDataDirectory = "";
+    localStorage.removeItem(DATA_DIRECTORY_KEY);
+    if (dataDirectoryInput) dataDirectoryInput.value = "";
+    void refresh();
   });
 
   const autoRefreshCheckbox = settingsForm?.querySelector<HTMLInputElement>("#auto-refresh-enabled");
   const intervalInput = settingsForm?.querySelector<HTMLInputElement>("#refresh-interval");
+  const intervalMessage = settingsForm?.querySelector<HTMLElement>("#refresh-interval-message");
+  const showIntervalMessage = (message = ""): void => {
+    if (!intervalMessage) return;
+    intervalMessage.textContent = message;
+    intervalMessage.hidden = !message;
+  };
   autoRefreshCheckbox?.addEventListener("change", () => {
-    autoRefreshDraft = Boolean(autoRefreshCheckbox.checked);
-    settingsMessage = "";
+    autoRefreshEnabled = autoRefreshCheckbox.checked;
+    localStorage.setItem(AUTO_REFRESH_KEY, String(autoRefreshEnabled));
     if (intervalInput) intervalInput.disabled = !autoRefreshCheckbox.checked;
-    updateSettingsSaveButton();
+    configureAutoRefresh();
   });
-  intervalInput?.addEventListener("input", () => {
-    refreshIntervalDraft = intervalInput.value;
-    settingsMessage = "";
-    updateSettingsSaveButton();
-  });
-  settingsForm?.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const pathInput = settingsForm.querySelector<HTMLInputElement>("#data-directory");
-    const interval = Number.parseInt(intervalInput?.value ?? "", 10);
-    if (!Number.isFinite(interval) || interval < 1 || interval > 86400) {
-      settingsMessage = "Укажи интервал от 1 до 86 400 секунд.";
-      autoRefreshDraft = Boolean(autoRefreshCheckbox?.checked);
-      refreshIntervalDraft = intervalInput?.value ?? "";
-      render();
+  intervalInput?.addEventListener("change", () => {
+    const interval = Number(intervalInput.value);
+    if (!Number.isInteger(interval) || interval < 1 || interval > 86400) {
+      showIntervalMessage("Укажи целое число от 1 до 86 400 секунд.");
       return;
     }
-    configuredDataDirectory = pathInput?.value.trim() ?? "";
-    autoRefreshEnabled = Boolean(autoRefreshCheckbox?.checked);
     refreshIntervalSeconds = interval;
-    theme = themeDraft ?? theme;
-    autoRefreshDraft = null;
-    refreshIntervalDraft = null;
-    dataDirectoryDraft = configuredDataDirectory ? null : "";
-    themeDraft = null;
-    if (configuredDataDirectory) localStorage.setItem(DATA_DIRECTORY_KEY, configuredDataDirectory);
-    else localStorage.removeItem(DATA_DIRECTORY_KEY);
-    localStorage.setItem(THEME_KEY, theme);
-    document.documentElement.dataset.theme = theme;
-    localStorage.setItem(AUTO_REFRESH_KEY, String(autoRefreshEnabled));
     localStorage.setItem(REFRESH_INTERVAL_KEY, String(refreshIntervalSeconds));
     configureAutoRefresh();
-    settingsMessage = autoRefreshEnabled
-      ? `Настройки сохранены. Следующее автообновление — через ${refreshIntervalSeconds} сек.`
-      : "Настройки сохранены. Данные обновятся при переходе на другую страницу или на «Обзоре».";
+    showIntervalMessage("");
+  });
+
+  app?.querySelector<HTMLButtonElement>("[data-open-theme-editor]")?.addEventListener("click", () => {
+    themeEditorDraft = createThemeEditorDraft(customTheme);
+    screen = "theme-editor";
     render();
+  });
+  app?.querySelector<HTMLButtonElement>("[data-theme-editor-back]")?.addEventListener("click", () => {
+    themeEditorDraft = null;
+    screen = "settings";
+    render();
+  });
+
+  const themeEditor = app?.querySelector<HTMLFormElement>("#theme-editor");
+  const editorMessage = themeEditor?.querySelector<HTMLElement>("#theme-editor-message");
+  const showThemeEditorMessage = (message = "", error = false): void => {
+    if (!editorMessage) return;
+    editorMessage.textContent = message;
+    editorMessage.hidden = !message;
+    editorMessage.classList.toggle("settings-error", error);
+  };
+  const readEditorDraft = (): ThemeEditorDraft | null => {
+    if (!themeEditor) return null;
+    const name = themeEditor.querySelector<HTMLInputElement>("#custom-theme-name")?.value ?? "";
+    const colors = {} as Record<CustomColorKey, string>;
+    for (const [key] of CUSTOM_COLOR_FIELDS) {
+      const color = normalizeColor(themeEditor.querySelector<HTMLInputElement>(`[data-custom-color="${key}"]`)?.value);
+      if (!color) return null;
+      colors[key] = color;
+    }
+    return { name, colors };
+  };
+  const readEditorTheme = (): CustomTheme | null => {
+    const draft = readEditorDraft();
+    return draft ? parseCustomTheme({ version: 1, name: draft.name, colors: draft.colors }) : null;
+  };
+  const syncThemeEditorDraft = (): ThemeEditorDraft | null => {
+    const draft = readEditorDraft();
+    if (draft) themeEditorDraft = draft;
+    return draft;
+  };
+  const updateEditorPreview = (): void => {
+    const preview = themeEditor?.querySelector<HTMLElement>(".theme-live-preview");
+    const draft = syncThemeEditorDraft();
+    if (!preview || !draft) return;
+    for (const [key] of CUSTOM_COLOR_FIELDS) preview.style.setProperty(`--${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`, draft.colors[key]);
+    themeEditor.querySelectorAll<HTMLOutputElement>("output").forEach((output) => {
+      const input = output.previousElementSibling as HTMLInputElement | null;
+      if (input) output.value = input.value.toUpperCase();
+    });
+  };
+  themeEditor?.querySelector<HTMLInputElement>("#custom-theme-name")?.addEventListener("input", updateEditorPreview);
+  themeEditor?.querySelectorAll<HTMLInputElement>("[data-custom-color]").forEach((input) => input.addEventListener("input", updateEditorPreview));
+  themeEditor?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const nextCustomTheme = readEditorTheme();
+    if (!nextCustomTheme) {
+      showThemeEditorMessage("Укажи название и корректные цвета для всех полей.", true);
+      return;
+    }
+    customTheme = nextCustomTheme;
+    themeEditorDraft = null;
+    localStorage.setItem(CUSTOM_THEME_KEY, JSON.stringify(customTheme));
+    theme = "custom";
+    localStorage.setItem(THEME_KEY, theme);
+    applyTheme(theme);
+    screen = "settings";
+    render();
+  });
+  themeEditor?.querySelector<HTMLInputElement>("#custom-theme-import")?.addEventListener("change", async (event) => {
+    if (!themeEditor) return;
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const imported = parseCustomTheme(JSON.parse(await file.text()));
+      if (!imported) throw new Error("Файл должен содержать версию 1, название и все цвета в формате #RRGGBB.");
+      themeEditorDraft = createThemeEditorDraft(imported);
+      themeEditor.querySelector<HTMLInputElement>("#custom-theme-name")!.value = imported.name;
+      for (const [key] of CUSTOM_COLOR_FIELDS) themeEditor.querySelector<HTMLInputElement>(`[data-custom-color="${key}"]`)!.value = imported.colors[key];
+      updateEditorPreview();
+      showThemeEditorMessage("Тема загружена. Сохрани её, чтобы применить.");
+    } catch (error) {
+      showThemeEditorMessage(error instanceof Error ? error.message : "Не удалось прочитать JSON-файл.", true);
+    } finally { input.value = ""; }
+  });
+  themeEditor?.querySelector<HTMLButtonElement>("[data-export-custom-theme]")?.addEventListener("click", () => {
+    if (!themeEditor) return;
+    const exportTheme = readEditorTheme();
+    if (!exportTheme) {
+      showThemeEditorMessage("Сначала укажи название и корректные цвета.", true);
+      return;
+    }
+    const blob = new Blob([JSON.stringify(exportTheme, null, 2)], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = "chasing-plans-theme.json";
+    link.click();
+    URL.revokeObjectURL(link.href);
   });
 
   app?.querySelectorAll<HTMLButtonElement>("[data-theme-choice]").forEach((button) => {
     button.addEventListener("click", () => {
-      themeDraft = button.dataset.themeChoice === "dark" ? "dark" : "light";
-      settingsMessage = "";
+      const selectedTheme = button.dataset.themeChoice ?? null;
+      if (!isThemeId(selectedTheme)) return;
+      if (selectedTheme === "custom" && !customTheme) return;
+      theme = selectedTheme;
+      localStorage.setItem(THEME_KEY, theme);
+      applyTheme(theme);
       render();
     });
   });

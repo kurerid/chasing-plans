@@ -156,10 +156,7 @@ h1 { color: #23372a; font-size: 23px; line-height: 1.2; font-weight: 700; }
 .setting-help { margin-top: 10px; color: #90ae9a; font-size: 9px; line-height: 1.5; }
 .setting-help code { color: #73a784; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .settings-message { margin-top: 8px; color: var(--green); font-size: 10px; }
-.settings-footer { position: sticky; bottom: -21px; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 24px -23px -21px; padding: 13px 23px 16px; border-top: 1px solid var(--line); background: var(--surface); }
-.settings-footer .settings-message { margin: 0; }
-.settings-footer .primary-button { padding: 9px 16px; }
-.settings-footer .primary-button:disabled { opacity: .48; cursor: not-allowed; box-shadow: none; }
+.settings-message.settings-error { color: var(--red); }
 .settings-divider { height: 1px; margin: 23px 0; background: var(--line); }
 .theme-options { display: grid; max-width: 700px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 17px 0 0 43px; }
 .theme-option { display: grid; grid-template-columns: 58px minmax(0, 1fr) 18px; align-items: center; gap: 11px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); text-align: left; }
@@ -291,8 +288,6 @@ button.task-row:hover .task-copy strong { color: #7aac8b; }
 @media (max-width: 600px) {
   .settings-panel { padding: 17px 14px; }
   .settings-group, .theme-options { margin-left: 0; }
-  .settings-footer { bottom: -17px; margin: 24px -14px -17px; padding: 12px 14px 14px; }
-  .settings-footer .settings-message { max-width: 70%; line-height: 1.4; }
   .theme-options { grid-template-columns: 1fr; }
 }
 
@@ -430,7 +425,6 @@ h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
 .secondary-button:hover { background: var(--surface-soft); }
 .setting-help { font-size: 11px; }
 .setting-help code { color: var(--accent); }
-.settings-footer { background: var(--surface); }
 .primary-button { border-radius: 6px; background: #365f4b; font-size: 12px; }
 .primary-button:hover { background: #294d3b; }
 .theme-option { border-color: var(--line); border-radius: 6px; }
@@ -474,7 +468,6 @@ h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
 .loading-screen p { color: var(--red); font-size: 12px; }
 .polling-toggle input { accent-color: var(--accent); }
 .polling-toggle small, .interval-control > span { color: var(--muted); font-size: 11px; }
-.settings-footer .primary-button, .settings-actions .primary-button { font-size: 12px; }
 .theme-preview { border-radius: 5px; }
 .light-preview { background: #f1f2ed; }
 .light-preview i { background: #d7dcd5; }
@@ -482,6 +475,19 @@ h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
 .dark-preview { background: #202723; border-color: #39433d; }
 .dark-preview i { background: #46534a; }
 .dark-preview i:first-child { background: #82ad88; }
+.github-preview { border-color: #30363d; background: #0d1117; }
+.github-preview i { background: #30363d; }
+.github-preview i:first-child { background: #58a6ff; }
+.one-dark-pro-preview, .atom-one-dark-preview { border-color: #3e4451; background: #282c34; }
+.one-dark-pro-preview i, .atom-one-dark-preview i { background: #4b5263; }
+.one-dark-pro-preview i:first-child { background: #c678dd; }
+.atom-one-dark-preview i:first-child { background: #61afef; }
+.dracula-preview { border-color: #6272a4; background: #282a36; }
+.dracula-preview i { background: #44475a; }
+.dracula-preview i:first-child { background: #bd93f9; }
+.ayu-preview { border-color: #3d424d; background: #0d1017; }
+.ayu-preview i { background: #3d424d; }
+.ayu-preview i:first-child { background: #ffb454; }
 .spinner { border-color: var(--line); border-top-color: var(--accent); }
 
 :root[data-theme="dark"] {
@@ -586,7 +592,6 @@ h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
 :root[data-theme="dark"] .task-marker.active { border-color: #698b70; background: #2b3c30; color: #b4d2b7; }
 :root[data-theme="dark"] .last-update { background: #28312b; }
 :root[data-theme="dark"] .last-update strong { color: #c3cdc4; }
-:root[data-theme="dark"] .settings-footer { border-color: var(--line); background: var(--surface); }
 :root[data-theme="dark"] .settings-section-heading p,
 :root[data-theme="dark"] .setting-help,
 :root[data-theme="dark"] .theme-option small,
@@ -596,6 +601,208 @@ h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
 :root[data-theme="dark"] .empty-state,
 :root[data-theme="dark"] .empty-inline { color: #a8b2aa; }
 :root[data-theme="dark"] .empty-state strong { color: var(--ink); }
+
+/* Editor palettes share the dark-theme component treatment while supplying their own colors. */
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) {
+  color-scheme: dark;
+  --sidebar-bg: var(--surface);
+  --nav-text: var(--muted);
+  --nav-hover: var(--surface-soft);
+  --nav-selected: var(--accent-soft);
+  --nav-count-bg: var(--line);
+  --nav-count-selected: var(--accent-border);
+  --control-text: var(--ink);
+  --quiet-text: var(--muted);
+  --active-border: var(--accent-border);
+  --active-bg: var(--accent-soft);
+  --active-text: var(--ink);
+  --status-muted-bg: var(--surface-soft);
+  --status-muted-text: var(--muted);
+  --progress-track: var(--line);
+  --warning-border: color-mix(in srgb, var(--amber) 45%, var(--line));
+  --warning-text: var(--amber);
+  --warning-icon-bg: color-mix(in srgb, var(--amber) 22%, var(--surface));
+  --task-border: var(--control-border);
+  --last-update-ink: var(--ink);
+  --focus: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--ink);
+  background: var(--page-bg);
+}
+:root[data-theme="github"] {
+  --ink: #e6edf3; --muted: #8b949e; --line: #30363d; --surface: #161b22; --surface-soft: #21262d; --page-bg: #0d1117; --accent: #58a6ff; --accent-soft: #1f3b5b; --green: #3fb950; --green-soft: #183d2a; --amber: #d29922; --amber-soft: #3d2e10; --red: #f85149; --control-border: #484f58; --accent-border: #388bfd;
+}
+:root[data-theme="one-dark-pro"] {
+  --ink: #abb2bf; --muted: #828997; --line: #3e4451; --surface: #282c34; --surface-soft: #2c313c; --page-bg: #21252b; --accent: #c678dd; --accent-soft: #3b2d48; --green: #98c379; --green-soft: #2d3a2b; --amber: #e5c07b; --amber-soft: #3d3527; --red: #e06c75; --control-border: #4b5263; --accent-border: #a16bb8;
+}
+:root[data-theme="dracula"] {
+  --ink: #f8f8f2; --muted: #b8b8cc; --line: #44475a; --surface: #282a36; --surface-soft: #343746; --page-bg: #21222c; --accent: #bd93f9; --accent-soft: #44365d; --green: #50fa7b; --green-soft: #284a38; --amber: #f1fa8c; --amber-soft: #4a4a31; --red: #ff5555; --control-border: #6272a4; --accent-border: #bd93f9;
+}
+:root[data-theme="atom-one-dark"] {
+  --ink: #abb2bf; --muted: #828997; --line: #3e4451; --surface: #282c34; --surface-soft: #2c313c; --page-bg: #21252b; --accent: #61afef; --accent-soft: #253b52; --green: #98c379; --green-soft: #2d3a2b; --amber: #e5c07b; --amber-soft: #3d3527; --red: #e06c75; --control-border: #4b5263; --accent-border: #528bba;
+}
+:root[data-theme="ayu"] {
+  --ink: #cccac2; --muted: #828894; --line: #3d424d; --surface: #0d1017; --surface-soft: #171b24; --page-bg: #0a0d13; --accent: #ffb454; --accent-soft: #3b3020; --green: #aad94c; --green-soft: #2e3b22; --amber: #ffb454; --amber-soft: #3b3020; --red: #f07178; --control-border: #565b66; --accent-border: #d99a46;
+}
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) body,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .app-shell { background: var(--page-bg); color: var(--ink); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) button:focus-visible,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) select:focus-visible,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) input:focus-visible { outline-color: var(--focus); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .sidebar { background: var(--sidebar-bg); border-color: var(--line); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .brand-icon { background: var(--accent); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .nav-item { color: var(--nav-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .nav-item:hover { background: var(--nav-hover); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .nav-item.selected { color: var(--accent); background: var(--nav-selected); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .nav-count { background: var(--nav-count-bg); color: var(--ink); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .nav-item.selected .nav-count { background: var(--nav-count-selected); color: var(--ink); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .nav-caption,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .page-heading p,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .stat-label,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .stat-foot,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .section-heading > div > span,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .filter-wrap,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .plan-meta,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .plan-task-meta,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .progress-caption,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .updated-caption,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .detail-context,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .plan-description-text,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .task-copy .task-note,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .task-copy .task-description,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .task-disclosure,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .last-update span,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .last-update time { color: var(--quiet-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .plan-eta,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .setup-hint code { color: var(--accent); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .row-chevron,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .empty-mark { color: var(--quiet-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .topbar,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .plan-list,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .plan-row,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .task-list,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .task-row { border-color: var(--line); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .stat-action:hover,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .plan-row:hover { background: var(--surface-soft); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .stat-number,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .plan-name,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .section-heading h2,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .detail-title-row h2,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .task-copy strong,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .settings-section-heading h2,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .theme-option strong,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .setting-label,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .polling-toggle strong { color: var(--ink); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .filter-wrap select,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .overview-refresh,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .settings-panel,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .detail-panel,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .setting-input,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .secondary-button,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .theme-option { border-color: var(--line); background: var(--surface); color: var(--ink); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .overview-refresh:hover,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .secondary-button:hover,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .icon-button:hover { background: var(--surface-soft); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .overview-refresh:hover,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .secondary-button:hover,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .theme-option:hover { border-color: var(--accent-border); color: var(--accent); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .description-toggle:hover,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .text-button:hover,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .plan-row:hover .plan-name,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) button.task-row:hover .task-copy strong { color: var(--accent); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .status-pill.active { border-color: var(--active-border); background: var(--active-bg); color: var(--active-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .status-pill.warning { border-color: var(--warning-border); background: var(--amber-soft); color: var(--warning-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .status-pill.success { border-color: var(--active-border); background: var(--green-soft); color: var(--green); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .status-pill.pending,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .status-pill.muted { border-color: var(--line); background: var(--status-muted-bg); color: var(--status-muted-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .shared-progress-track { background: var(--progress-track); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .shared-progress-fill,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .shared-progress-fill.success { background: var(--green); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .shared-progress-fill.warning { background: var(--amber); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .setup-hint { border-color: var(--active-border); background: var(--surface-soft); color: var(--muted); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .setup-hint strong { color: var(--ink); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .warning-panel { border-color: var(--warning-border); background: var(--amber-soft); color: var(--warning-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .warning-heading p,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .warning-panel li { color: var(--warning-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .warning-heading > span { background: var(--warning-icon-bg); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .task-marker { border-color: var(--task-border); color: var(--muted); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .task-marker.active { border-color: var(--active-border); background: var(--active-bg); color: var(--active-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .last-update { background: var(--surface-soft); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .last-update strong { color: var(--last-update-ink); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .settings-section-heading p,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .setting-help,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .theme-option small,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .polling-toggle small,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .interval-control > span { color: var(--quiet-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .theme-option.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .empty-state,
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .empty-inline { color: var(--quiet-text); }
+:root:is([data-theme="github"], [data-theme="one-dark-pro"], [data-theme="dracula"], [data-theme="atom-one-dark"], [data-theme="ayu"]) .empty-state strong { color: var(--ink); }
+
+/* A custom palette supplies the same variables as editor themes, but from local storage. */
+:root[data-theme="custom"] {
+  color-scheme: dark;
+  --sidebar-bg: var(--surface); --nav-text: var(--muted); --nav-hover: var(--surface-soft); --nav-selected: var(--accent-soft);
+  --nav-count-bg: var(--line); --nav-count-selected: var(--accent-border); --quiet-text: var(--muted); --active-border: var(--accent-border);
+  --active-bg: var(--accent-soft); --active-text: var(--ink); --status-muted-bg: var(--surface-soft); --status-muted-text: var(--muted);
+  --progress-track: var(--line); --warning-border: var(--amber); --warning-text: var(--amber); --warning-icon-bg: var(--amber-soft);
+  --task-border: var(--control-border); --last-update-ink: var(--ink); --focus: var(--accent);
+  color: var(--ink); background: var(--page-bg);
+}
+:root[data-theme="custom"] body, :root[data-theme="custom"] .app-shell { color: var(--ink); background: var(--page-bg); }
+:root[data-theme="custom"] .sidebar { background: var(--sidebar-bg); border-color: var(--line); }
+:root[data-theme="custom"] .brand-icon { background: var(--accent); }
+:root[data-theme="custom"] .nav-item { color: var(--nav-text); }
+:root[data-theme="custom"] .nav-item:hover, :root[data-theme="custom"] .stat-action:hover, :root[data-theme="custom"] .plan-row:hover { background: var(--surface-soft); }
+:root[data-theme="custom"] .nav-item.selected { color: var(--accent); background: var(--nav-selected); }
+:root[data-theme="custom"] .nav-count { color: var(--ink); background: var(--nav-count-bg); }
+:root[data-theme="custom"] .nav-item.selected .nav-count { background: var(--nav-count-selected); }
+:root[data-theme="custom"] .nav-caption, :root[data-theme="custom"] .page-heading p, :root[data-theme="custom"] .stat-label, :root[data-theme="custom"] .stat-foot, :root[data-theme="custom"] .section-heading > div > span, :root[data-theme="custom"] .filter-wrap, :root[data-theme="custom"] .plan-meta, :root[data-theme="custom"] .plan-task-meta, :root[data-theme="custom"] .progress-caption, :root[data-theme="custom"] .updated-caption, :root[data-theme="custom"] .detail-context, :root[data-theme="custom"] .plan-description-text, :root[data-theme="custom"] .task-copy .task-note, :root[data-theme="custom"] .task-copy .task-description, :root[data-theme="custom"] .task-disclosure, :root[data-theme="custom"] .last-update span, :root[data-theme="custom"] .last-update time, :root[data-theme="custom"] .row-chevron, :root[data-theme="custom"] .empty-mark { color: var(--quiet-text); }
+:root[data-theme="custom"] .plan-eta, :root[data-theme="custom"] .setup-hint code { color: var(--accent); }
+:root[data-theme="custom"] .topbar, :root[data-theme="custom"] .plan-list, :root[data-theme="custom"] .plan-row, :root[data-theme="custom"] .task-list, :root[data-theme="custom"] .task-row { border-color: var(--line); }
+:root[data-theme="custom"] .stat-number, :root[data-theme="custom"] .plan-name, :root[data-theme="custom"] .section-heading h2, :root[data-theme="custom"] .detail-title-row h2, :root[data-theme="custom"] .task-copy strong, :root[data-theme="custom"] .settings-section-heading h2, :root[data-theme="custom"] .theme-option strong, :root[data-theme="custom"] .setting-label, :root[data-theme="custom"] .polling-toggle strong { color: var(--ink); }
+:root[data-theme="custom"] .filter-wrap select, :root[data-theme="custom"] .overview-refresh, :root[data-theme="custom"] .settings-panel, :root[data-theme="custom"] .detail-panel, :root[data-theme="custom"] .setting-input, :root[data-theme="custom"] .secondary-button, :root[data-theme="custom"] .theme-option { color: var(--ink); border-color: var(--line); background: var(--surface); }
+:root[data-theme="custom"] .theme-option:hover, :root[data-theme="custom"] .overview-refresh:hover, :root[data-theme="custom"] .secondary-button:hover { color: var(--accent); border-color: var(--accent-border); background: var(--surface-soft); }
+:root[data-theme="custom"] .theme-option.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+:root[data-theme="custom"] .primary-button { color: var(--surface); background: var(--accent); }
+:root[data-theme="custom"] .primary-button:hover { background: var(--accent-border); }
+:root[data-theme="custom"] .text-button:hover, :root[data-theme="custom"] .description-toggle:hover { color: var(--accent-border); }
+:root[data-theme="custom"] .status-pill.active { color: var(--active-text); border-color: var(--active-border); background: var(--active-bg); }
+:root[data-theme="custom"] .status-pill.warning { color: var(--warning-text); border-color: var(--warning-border); background: var(--amber-soft); }
+:root[data-theme="custom"] .status-pill.success, :root[data-theme="custom"] .shared-progress-fill { color: var(--green); background: var(--green-soft); }
+:root[data-theme="custom"] .status-pill.pending, :root[data-theme="custom"] .status-pill.muted { color: var(--status-muted-text); border-color: var(--line); background: var(--status-muted-bg); }
+:root[data-theme="custom"] .status-pill.active i { background: var(--accent); }
+:root[data-theme="custom"] .status-pill.warning i { background: var(--amber); }
+:root[data-theme="custom"] .status-pill.success i { background: var(--green); }
+:root[data-theme="custom"] .shared-progress-track { background: var(--progress-track); }
+:root[data-theme="custom"] .shared-progress-fill.warning { background: var(--amber); }
+:root[data-theme="custom"] .setup-hint { color: var(--muted); border-color: var(--active-border); background: var(--surface-soft); }
+:root[data-theme="custom"] .setup-hint strong, :root[data-theme="custom"] .empty-state strong, :root[data-theme="custom"] .last-update strong { color: var(--ink); }
+:root[data-theme="custom"] .warning-panel { color: var(--warning-text); border-color: var(--warning-border); background: var(--amber-soft); }
+:root[data-theme="custom"] .warning-heading p, :root[data-theme="custom"] .warning-panel li { color: var(--warning-text); }
+:root[data-theme="custom"] .warning-heading > span { background: var(--warning-icon-bg); }
+:root[data-theme="custom"] .task-marker { color: var(--muted); border-color: var(--task-border); }
+:root[data-theme="custom"] .task-marker.active { color: var(--active-text); border-color: var(--active-border); background: var(--active-bg); }
+
+.theme-add-option { border-style: dashed; }
+.add-theme-preview { place-items: center; color: var(--accent); background: var(--accent-soft); font-size: 23px; line-height: 1; }
+.custom-preview { background: var(--page-bg); border-color: var(--line); }
+.custom-preview i { background: var(--surface-soft); }
+.custom-preview i:first-child { background: var(--accent); }
+.theme-editor-panel { max-width: 760px; }
+.theme-editor-name { max-width: 440px; margin: 20px 0; }
+.theme-color-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.theme-color-field { display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: center; gap: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 7px; color: var(--ink); background: var(--surface-soft); font-size: 10px; }
+.theme-color-field span { grid-column: 1 / -1; color: var(--muted); }
+.theme-color-field input { width: 34px; height: 25px; padding: 0; border: 0; background: none; cursor: pointer; }
+.theme-color-field output { color: var(--ink); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 9px; }
+.theme-live-preview { display: grid; gap: 6px; margin: 18px 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--page-bg); }
+.theme-live-preview-label { color: var(--muted); font-size: 9px; text-transform: uppercase; letter-spacing: .8px; }
+.theme-live-preview strong { font-size: 13px; }
+.theme-live-preview > span:not(.theme-live-preview-label) { color: var(--muted); font-size: 10px; }
+.theme-live-preview button { justify-self: start; margin-top: 3px; padding: 7px 10px; border: 0; border-radius: 6px; color: var(--surface); background: var(--accent); font-size: 10px; }
+.theme-import-export { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.import-theme-button { display: inline-flex; align-items: center; }
+@media (max-width: 600px) { .theme-color-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 @media (max-width: 960px) {
   .sidebar { flex-basis: 190px; }
@@ -632,8 +839,6 @@ h1 { color: var(--ink); font-size: 27px; line-height: 1.2; font-weight: 650; }
   .status-pill { padding: 3px 5px; font-size: 9px; }
   .settings-panel, .detail-panel { padding: 17px 14px; }
   .settings-group, .theme-options { margin-left: 0; }
-  .settings-footer { bottom: -17px; margin: 24px -14px -17px; padding: 12px 14px 14px; }
-  .settings-footer .settings-message { max-width: 70%; line-height: 1.4; }
   .theme-options { grid-template-columns: 1fr; }
   .detail-title-row h2 { font-size: 18px; }
   .last-update { grid-template-columns: 22px minmax(0, 1fr); }
