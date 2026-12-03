@@ -151,7 +151,7 @@ fn load_dashboard(
     data_directory: Option<String>,
 ) -> Result<DashboardData, String> {
     let data_directory = plans_directory(data_directory)?;
-    let directory_exists = data_directory.is_dir();
+    let directory_exists = !data_directory.as_os_str().is_empty() && data_directory.is_dir();
     let cache_directory = cache_directory_key(&data_directory);
     let mut cache_guard = cache_state
         .0
@@ -379,15 +379,7 @@ fn plans_directory(configured_path: Option<String>) -> Result<PathBuf, String> {
         return Ok(PathBuf::from(path));
     }
 
-    let home = env::var_os("HOME")
-        .map(PathBuf::from)
-        .ok_or_else(|| "Не найдена домашняя папка пользователя (переменная HOME).".to_owned())?;
-
-    Ok(home
-        .join("Documents")
-        .join("Codex")
-        .join("agent-progress")
-        .join("plans"))
+    Ok(PathBuf::new())
 }
 
 fn is_json_file(path: &Path) -> bool {

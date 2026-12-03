@@ -36,7 +36,7 @@ Every plan must have this structure and use these exact status values:
   "schema_version": 2,
   "plan_id": "PD-1521",
   "title": "Управление доступами",
-  "description": "Подробно опиши цель и ожидаемый результат плана, основные изменения и важные ограничения. Можно использовать несколько предложений и переносы строк.",
+  "description": "Опиши общий запрос: какие изменения нужны в управлении доступами и зачем они нужны. Укажи ожидаемое поведение после завершения плана и существенные ограничения, которые влияют на решение; не перечисляй здесь шаги отдельных задач.",
   "chat_title": "PD-1521 · Форма профиля",
   "project": "prostodelaj",
   "repository": "prostodelaj-frontend",
@@ -44,8 +44,8 @@ Every plan must have this structure and use these exact status values:
   "updated_at": "2026-12-03T12:40:00Z",
   "last_update": "Проверка прав завершена, перехожу к сохранению черновика.",
   "tasks": [
-    { "id": "inspect", "title": "Изучить текущую модель прав", "description": "Проверить, где хранятся роли и как текущие проверки доступа применяются в интерфейсе и API.", "status": "done" },
-    { "id": "form", "title": "Сохранить форму при смене роли", "description": "Сохранить несохранённые значения формы при изменении роли и восстановить их после повторной загрузки данных.", "status": "in_progress", "note": "После обновления формы" }
+    { "id": "inspect", "title": "Изучить текущую модель прав", "description": "Найти, где сервер хранит роли и какие проверки доступа применяются на API и в интерфейсе. Зафиксировать, какие проверки являются источником истины и какие существующие сценарии нельзя нарушить; результат — основа для изменения формы и проверок.", "status": "done" },
+    { "id": "form", "title": "Сохранять форму при смене роли", "description": "При переключении роли не сбрасывать уже введённые значения формы. Восстанавливать значения после повторной загрузки данных и сохранять текущую валидацию; результат — пользователь меняет роль и продолжает редактирование без повторного ввода.", "status": "in_progress", "note": "После обновления формы" }
   ]
 }
 ```
@@ -54,7 +54,14 @@ Plan status: `in_progress`, `blocked`, `completed`, `cancelled`.
 
 Task status: `todo`, `in_progress`, `blocked`, `done`.
 
-`description` is required for both the plan and every task. For the plan, describe the goal, expected result, scope, and relevant constraints. For each task, describe the concrete work and its expected outcome; keep the title concise and put detail in `description`. `updated_at` is an ISO 8601 timestamp in UTC. `last_update` is one concise sentence about the latest meaningful change. Each task needs a stable unique `id`, a concise `title`, a `description`, and a status. `note` is optional and should be used for a short task-level blocker or context. New plans use `schema_version: 2`; the dashboard also reads older version 1 plans, which may omit descriptions.
+`description` is required for both the plan and every task. Write descriptions with enough detail to guide the work, but without filler or repeated wording.
+
+- **Plan description:** summarize the request as a whole: what needs to be done, why or in what context when that matters, and what result should exist when the entire plan is complete. Include only plan-wide scope and constraints. Do not turn it into a list of tasks or an implementation diary.
+- **Task description:** make the task actionable on its own. Include the relevant context, concrete work to perform, and expected result or acceptance condition. Add dependencies, boundaries, or important edge cases only when they affect how the task should be done. Keep details local to that task; avoid repeating the overall plan or unrelated tasks.
+- Keep `title` concise and put the necessary specifics in `description`. Prefer concrete nouns and verbs. Omit generic statements, obvious steps, repeated context, and speculative details that do not help complete or verify the task.
+- Do not optimize for a fixed word count. A description is sufficiently detailed when an agent can understand its scope and know what outcome completes it without guessing; it is too long when removing a sentence would not make the work less clear.
+
+`updated_at` is an ISO 8601 timestamp in UTC. `last_update` is one concise sentence about the latest meaningful change, not a replacement for plan or task descriptions. Each task needs a stable unique `id`, a concise `title`, a `description`, and a status. `note` is optional and should be used for a short task-level blocker or context. New plans use `schema_version: 2`; the dashboard also reads older version 1 plans, which may omit descriptions.
 
 Do not store a progress percentage; the dashboard computes it as `done / total tasks`. Keep task IDs stable while updating a plan. The full contract is also in `docs/plan.schema.json` in the dashboard project.
 

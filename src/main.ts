@@ -249,7 +249,7 @@ function renderOverview(): string {
 function renderSettings(): string {
   const sourcePath = dataDirectoryDraft !== null
     ? dataDirectoryDraft
-    : configuredDataDirectory || data?.dataDirectory || "";
+    : configuredDataDirectory;
   const formAutoRefresh = autoRefreshDraft ?? autoRefreshEnabled;
   const formInterval = refreshIntervalDraft ?? String(refreshIntervalSeconds);
   const formTheme = themeDraft ?? theme;
@@ -260,9 +260,9 @@ function renderSettings(): string {
         <div class="settings-section-heading"><span class="settings-icon" aria-hidden="true">▤</span><div><h2>Источник данных</h2><p>Папка, в которой приложение ищет JSON-файлы планов.</p></div></div>
         <div class="settings-group">
           <label class="setting-label" for="data-directory">Путь к папке</label>
-          <input id="data-directory" class="setting-input" type="text" autocomplete="off" spellcheck="false" placeholder="/home/user/Documents/Codex/agent-progress/plans" value="${html(sourcePath)}">
-          <div class="settings-actions"><button class="secondary-button" data-reset-directory type="button">Стандартная папка</button></div>
-          <div class="setting-help">Укажи абсолютный путь к папке. Стандартный источник: <code>~/Documents/Codex/agent-progress/plans</code>.</div>
+          <input id="data-directory" class="setting-input" type="text" autocomplete="off" spellcheck="false" placeholder="/path/to/plans/directory" value="${html(sourcePath)}">
+          <div class="settings-actions"><button class="secondary-button" data-reset-directory type="button">Очистить путь</button></div>
+          <div class="setting-help">Укажи абсолютный путь к папке с JSON-файлами планов.</div>
         </div>
       </div>
       <div class="settings-divider"></div>
