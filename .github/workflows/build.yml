@@ -14,6 +14,7 @@ permissions:
 jobs:
   build:
     name: Build (${{ matrix.platform }})
+    if: github.event_name != 'release'
     strategy:
       fail-fast: false
       matrix:
@@ -87,17 +88,57 @@ jobs:
   publish-release:
     name: Attach installers to GitHub Release
     if: github.event_name == 'release'
-    needs: build
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     steps:
+      - name: Find successful main build for release commit
+        id: source-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          run_id=""
+          for attempt in {1..120}; do
+            run_info="$(gh api \
+              --method GET \
+              -f "head_sha=$RELEASE_SHA" \
+              -f event=push \
+              -f per_page=100 \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs" \
+              --jq '[.workflow_runs[] | select(.event == "push" and .head_branch == "main")] | sort_by(.created_at) | last // empty | if . then [.id, .status, (.conclusion // "")] | @tsv else empty end')"
+
+            if [[ -n "$run_info" ]]; then
+              IFS=$'\t' read -r run_id run_status run_conclusion <<< "$run_info"
+              if [[ "$run_status" == "completed" ]]; then
+                if [[ "$run_conclusion" != "success" ]]; then
+                  echo "Latest main build for release commit $RELEASE_SHA finished with conclusion: $run_conclusion" >&2
+                  exit 1
+                fi
+                break
+              fi
+            fi
+
+            echo "Waiting for the main build of $RELEASE_SHA to complete (attempt $attempt/120)"
+            sleep 30
+          done
+
+          if [[ -z "$run_id" || "$run_status" != "completed" || "$run_conclusion" != "success" ]]; then
+            echo "No successful main build completed for release commit $RELEASE_SHA within 60 minutes" >&2
+            exit 1
+          fi
+
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
       - name: Download platform bundles
         uses: actions/download-artifact@v8
         with:
           pattern: chasing-plans-*
           path: release-assets
           merge-multiple: true
+          run-id: ${{ steps.source-run.outputs.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Attach installers to release
         env:
