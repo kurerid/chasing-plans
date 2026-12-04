@@ -8,6 +8,9 @@ use std::{
 };
 use tauri::{AppHandle, Manager, State};
 
+#[cfg(test)]
+mod dashboard_tests;
+
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum PlanStatus {
@@ -60,7 +63,7 @@ struct TaskFile {
     completed_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct TaskView {
     id: String,
@@ -72,7 +75,7 @@ struct TaskView {
     completed_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct PlanView {
     plan_id: String,
@@ -93,7 +96,7 @@ struct PlanView {
     estimated_remaining_ms: Option<u64>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct PlanReadError {
     file_name: String,
@@ -113,8 +116,48 @@ struct DashboardData {
     blocked_plans: usize,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DashboardResponse {
+    version: String,
+    refreshed_at_ms: u128,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<DashboardData>,
+}
+
 #[derive(Default)]
-struct PlanCacheState(Mutex<Option<PlanCache>>);
+struct PlanCacheState(Mutex<DashboardState>);
+
+#[derive(Debug, PartialEq, Eq)]
+struct DashboardSource {
+    directory: String,
+    exists: bool,
+}
+
+struct DashboardState {
+    cache: Option<PlanCache>,
+    source: Option<DashboardSource>,
+    errors: Vec<PlanReadError>,
+    session: String,
+    revision: u64,
+}
+
+impl Default for DashboardState {
+    fn default() -> Self {
+        let session = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        Self {
+            cache: None,
+            source: None,
+            errors: Vec::new(),
+            // A new backend must never accept a version from a previous process.
+            session: format!("{}-{session}", std::process::id()),
+            revision: 0,
+        }
+    }
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 struct PlanCache {
@@ -157,149 +200,121 @@ fn load_dashboard(
     app: AppHandle,
     cache_state: State<'_, PlanCacheState>,
     data_directory: Option<String>,
-) -> Result<DashboardData, String> {
+    known_version: Option<String>,
+) -> Result<DashboardResponse, String> {
     let data_directory = plans_directory(data_directory)?;
-    let directory_exists = !data_directory.as_os_str().is_empty() && data_directory.is_dir();
-    let cache_directory = cache_directory_key(&data_directory);
-    let mut cache_guard = cache_state
+    let cache_path = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("Не удалось найти папку конфигурации приложения: {error}"))?
+        .join("plans-cache.json");
+    let mut state = cache_state
         .0
         .lock()
         .map_err(|_| "Не удалось получить блокировку кеша планов.".to_owned())?;
-    if cache_guard
-        .as_ref()
-        .is_none_or(|cache| cache.schema_version != 1 || cache.data_directory != cache_directory)
-    {
-        *cache_guard = Some(load_plan_cache(&app, cache_directory.clone()));
-    }
-    let cache = cache_guard
-        .as_mut()
-        .ok_or_else(|| "Не удалось инициализировать кеш планов.".to_owned())?;
+    Ok(load_dashboard_state(
+        &mut state,
+        &data_directory,
+        &cache_path,
+        known_version.as_deref(),
+    ))
+}
 
-    let mut plans = Vec::new();
+fn load_dashboard_state(
+    state: &mut DashboardState,
+    data_directory: &Path,
+    cache_path: &Path,
+    known_version: Option<&str>,
+) -> DashboardResponse {
+    let directory_exists = !data_directory.as_os_str().is_empty() && data_directory.is_dir();
+    let source = DashboardSource {
+        directory: data_directory.display().to_string(),
+        exists: directory_exists,
+    };
+    let mut changed = state.source.as_ref() != Some(&source);
     let mut errors = Vec::new();
-    let mut seen_files = HashSet::new();
+    let mut visible_files = HashSet::new();
 
-    if directory_exists {
-        let entries = fs::read_dir(&data_directory)
-            .map_err(|error| format!("Не удалось прочитать папку с планами: {error}"))?;
-
-        for entry in entries {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(error) => {
-                    errors.push(PlanReadError {
-                        file_name: "<директория>".into(),
-                        message: format!("Не удалось прочитать запись каталога: {error}"),
-                    });
-                    continue;
-                }
-            };
-
-            let path = entry.path();
-            let file_name = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("<неизвестный файл>")
-                .to_owned();
-            if !is_json_file(&path) {
-                continue;
-            }
-            let is_regular_file = match entry.file_type() {
-                Ok(file_type) => file_type.is_file(),
-                Err(error) => {
-                    errors.push(PlanReadError {
-                        file_name: file_name.clone(),
-                        message: format!("Не удалось проверить тип файла: {error}"),
-                    });
-                    continue;
-                }
-            };
-            if !is_regular_file {
-                continue;
-            }
-            seen_files.insert(file_name.clone());
-
-            let metadata = match entry.metadata() {
-                Ok(metadata) => metadata,
-                Err(error) => {
-                    errors.push(PlanReadError {
-                        file_name: file_name.clone(),
-                        message: format!("Не удалось прочитать метаданные файла: {error}"),
-                    });
-                    continue;
-                }
-            };
-            let modified_at_ns = modified_at_ns(&metadata);
-
-            if let Some(cached_file) = cache.files.get(&file_name) {
-                if cached_file.is_terminal() {
-                    if let Some(plan) = &cached_file.plan {
-                        plans.push(plan.clone());
-                    }
-                    continue;
-                }
-                let unchanged = modified_at_ns.is_some()
-                    && cached_file.file_size == metadata.len()
-                    && cached_file.modified_at_ns == modified_at_ns;
-                if unchanged {
-                    if let Some(plan) = &cached_file.plan {
-                        plans.push(plan.clone());
-                    }
-                    if let Some(message) = &cached_file.error {
-                        errors.push(PlanReadError {
-                            file_name,
-                            message: message.clone(),
-                        });
-                    }
-                    continue;
-                }
-            }
-
-            let (plan, error) = match read_plan(&path) {
-                Ok(plan) => (Some(plan), None),
-                Err(message) => (None, Some(message)),
-            };
-            cache.files.insert(
-                file_name.clone(),
-                CachedPlanFile {
-                    file_size: metadata.len(),
-                    modified_at_ns,
-                    plan: plan.clone(),
-                    error: error.clone(),
-                },
-            );
-            cache.dirty = true;
-            if let Some(plan) = plan {
-                plans.push(plan);
-            }
-            if let Some(message) = error {
-                errors.push(PlanReadError { file_name, message });
+    // Opening the source must succeed before reading any persisted cache.
+    let entries = if directory_exists {
+        match fs::read_dir(data_directory) {
+            Ok(entries) => Some(entries),
+            Err(error) => {
+                errors.push(PlanReadError {
+                    file_name: "<директория>".into(),
+                    message: format!("Не удалось прочитать папку с планами: {error}"),
+                });
+                None
             }
         }
+    } else {
+        None
+    };
 
-        let cached_file_count = cache.files.len();
-        cache
-            .files
-            .retain(|file_name, _| seen_files.contains(file_name));
-        if cache.files.len() != cached_file_count {
-            cache.dirty = true;
+    if let Some(entries) = entries {
+        let cache_directory = cache_directory_key(data_directory);
+        if state.cache.as_ref().is_none_or(|cache| {
+            cache.schema_version != 1 || cache.data_directory != cache_directory
+        }) {
+            state.cache = Some(load_plan_cache(cache_path, cache_directory));
+            changed = true;
         }
+        let cache = state.cache.as_mut().expect("cache initialized above");
+        let (files_changed, scan_errors, visible) = scan_plan_files(cache, entries);
+        changed |= files_changed;
+        errors = scan_errors;
+        visible_files = visible;
+        if cache.dirty {
+            match persist_plan_cache(cache_path, cache) {
+                Ok(()) => cache.dirty = false,
+                Err(error) => eprintln!("Не удалось сохранить кеш планов: {error}"),
+            }
+        }
+    } else {
+        // Release the in-memory snapshot, preserving the disk cache for recovery.
+        state.cache = None;
     }
 
-    if cache.dirty {
-        match persist_plan_cache(&app, cache) {
-            Ok(()) => cache.dirty = false,
-            Err(error) => eprintln!("Не удалось сохранить кеш планов: {error}"),
-        }
+    // read_dir order is unspecified; it must not cause version churn.
+    errors.sort_by(|left, right| {
+        left.file_name
+            .cmp(&right.file_name)
+            .then_with(|| left.message.cmp(&right.message))
+    });
+    changed |= state.errors != errors;
+    state.errors = errors;
+    state.source = Some(source);
+    if changed {
+        state.revision += 1;
     }
+    let version = format!("{}:{}", state.session, state.revision);
+    let refreshed_at_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or_default();
 
+    // No PlanView clones, sorting or full serialization on an unchanged poll.
+    if known_version == Some(version.as_str()) {
+        return DashboardResponse {
+            version,
+            refreshed_at_ms,
+            data: None,
+        };
+    }
+    let mut plans: Vec<PlanView> = state
+        .cache
+        .iter()
+        .flat_map(|cache| cache.files.iter())
+        .filter(|(name, _)| visible_files.contains(*name))
+        .filter_map(|(_, file)| file.plan.clone())
+        .collect();
     plans.sort_by(|left, right| {
         status_order(left.status)
             .cmp(&status_order(right.status))
             .then_with(|| right.updated_at.cmp(&left.updated_at))
             .then_with(|| left.title.to_lowercase().cmp(&right.title.to_lowercase()))
+            .then_with(|| left.plan_id.cmp(&right.plan_id))
     });
-
     let completed_plans = plans
         .iter()
         .filter(|plan| plan.status == PlanStatus::Completed)
@@ -312,22 +327,122 @@ fn load_dashboard(
         .iter()
         .filter(|plan| plan.status == PlanStatus::Blocked)
         .count();
-
-    let refreshed_at_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_millis())
-        .unwrap_or_default();
-
-    Ok(DashboardData {
-        data_directory: data_directory.display().to_string(),
-        directory_exists,
+    DashboardResponse {
+        version,
         refreshed_at_ms,
-        plans,
-        errors,
-        completed_plans,
-        in_progress_plans,
-        blocked_plans,
-    })
+        data: Some(DashboardData {
+            data_directory: data_directory.display().to_string(),
+            directory_exists,
+            refreshed_at_ms,
+            plans,
+            errors: state.errors.clone(),
+            completed_plans,
+            in_progress_plans,
+            blocked_plans,
+        }),
+    }
+}
+
+fn scan_plan_files(
+    cache: &mut PlanCache,
+    entries: fs::ReadDir,
+) -> (bool, Vec<PlanReadError>, HashSet<String>) {
+    let mut changed = false;
+    let mut errors = Vec::new();
+    let mut seen_files = HashSet::new();
+    let mut visible_files = HashSet::new();
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                errors.push(PlanReadError {
+                    file_name: "<директория>".into(),
+                    message: format!("Не удалось прочитать запись каталога: {error}"),
+                });
+                continue;
+            }
+        };
+        let path = entry.path();
+        if !is_json_file(&path) {
+            continue;
+        }
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("<неизвестный файл>")
+            .to_owned();
+        match entry.file_type() {
+            Ok(file_type) if file_type.is_file() => {}
+            Ok(_) => continue,
+            Err(error) => {
+                errors.push(PlanReadError {
+                    file_name,
+                    message: format!("Не удалось проверить тип файла: {error}"),
+                });
+                continue;
+            }
+        }
+        seen_files.insert(file_name.clone());
+        let metadata = match entry.metadata() {
+            Ok(metadata) => metadata,
+            Err(error) => {
+                errors.push(PlanReadError {
+                    file_name,
+                    message: format!("Не удалось прочитать метаданные файла: {error}"),
+                });
+                continue;
+            }
+        };
+        visible_files.insert(file_name.clone());
+        let modified_at_ns = modified_at_ns(&metadata);
+        if let Some(cached_file) = cache.files.get(&file_name) {
+            let unchanged = cached_file.is_terminal()
+                || (modified_at_ns.is_some()
+                    && cached_file.file_size == metadata.len()
+                    && cached_file.modified_at_ns == modified_at_ns);
+            if unchanged {
+                if let Some(message) = &cached_file.error {
+                    errors.push(PlanReadError {
+                        file_name,
+                        message: message.clone(),
+                    });
+                }
+                continue;
+            }
+        }
+        let (plan, error) = match read_plan(&path) {
+            Ok(plan) => (Some(plan), None),
+            Err(message) => (None, Some(message)),
+        };
+        // Compare only files whose metadata changed, without JSON fingerprints.
+        changed |= cache
+            .files
+            .get(&file_name)
+            .is_none_or(|previous| previous.plan != plan || previous.error != error);
+        if let Some(message) = &error {
+            errors.push(PlanReadError {
+                file_name: file_name.clone(),
+                message: message.clone(),
+            });
+        }
+        cache.files.insert(
+            file_name,
+            CachedPlanFile {
+                file_size: metadata.len(),
+                modified_at_ns,
+                plan,
+                error,
+            },
+        );
+        cache.dirty = true;
+    }
+    let previous_count = cache.files.len();
+    cache.files.retain(|name, _| seen_files.contains(name));
+    if previous_count != cache.files.len() {
+        cache.dirty = true;
+        changed = true;
+    }
+    (changed, errors, visible_files)
 }
 
 #[tauri::command]
@@ -389,7 +504,7 @@ fn archive_plan(
         .0
         .lock()
         .map_err(|_| "Не удалось получить блокировку кеша планов.".to_owned())?;
-    if let Some(cache) = cache.as_mut() {
+    if let Some(cache) = cache.cache.as_mut() {
         cache.files.remove(&file_name);
         cache.dirty = true;
     }
@@ -428,35 +543,26 @@ fn current_utc_timestamp() -> String {
     )
 }
 
-fn load_plan_cache(app: &AppHandle, data_directory: String) -> PlanCache {
-    let cache_path = app
-        .path()
-        .app_config_dir()
+fn load_plan_cache(cache_path: &Path, data_directory: String) -> PlanCache {
+    let loaded_cache = fs::read(cache_path)
         .ok()
-        .map(|directory| directory.join("plans-cache.json"));
-    let loaded_cache = cache_path
-        .as_deref()
-        .and_then(|path| fs::read(path).ok())
         .and_then(|contents| serde_json::from_slice::<PlanCache>(&contents).ok())
         .filter(|cache| cache.schema_version == 1 && cache.data_directory == data_directory);
-
     loaded_cache.unwrap_or_else(|| PlanCache::new(data_directory))
 }
 
-fn persist_plan_cache(app: &AppHandle, cache: &PlanCache) -> Result<(), String> {
-    let config_directory = app
-        .path()
-        .app_config_dir()
-        .map_err(|error| format!("Не удалось найти папку конфигурации приложения: {error}"))?;
-    fs::create_dir_all(&config_directory)
+fn persist_plan_cache(cache_path: &Path, cache: &PlanCache) -> Result<(), String> {
+    let config_directory = cache_path
+        .parent()
+        .ok_or_else(|| "Не удалось определить папку конфигурации приложения.".to_owned())?;
+    fs::create_dir_all(config_directory)
         .map_err(|error| format!("Не удалось создать папку конфигурации: {error}"))?;
-    let cache_path = config_directory.join("plans-cache.json");
-    let temporary_path = config_directory.join("plans-cache.json.tmp");
+    let temporary_path = cache_path.with_file_name("plans-cache.json.tmp");
     let contents = serde_json::to_vec(cache)
         .map_err(|error| format!("Не удалось сериализовать кеш планов: {error}"))?;
     fs::write(&temporary_path, contents)
         .map_err(|error| format!("Не удалось записать временный кеш планов: {error}"))?;
-    fs::rename(&temporary_path, &cache_path)
+    fs::rename(&temporary_path, cache_path)
         .map_err(|error| format!("Не удалось обновить кеш планов: {error}"))
 }
 
@@ -760,6 +866,28 @@ fn status_order(status: PlanStatus) -> u8 {
 pub fn run() {
     tauri::Builder::default()
         .manage(PlanCacheState::default())
+        .setup(|app| {
+            #[cfg(target_os = "linux")]
+            {
+                use webkit2gtk::{SettingsExt, WebContextExt, WebViewExt};
+
+                if let Some(window) = app.get_webview_window("main") {
+                    window.with_webview(|webview| {
+                        let view = webview.inner();
+                        // Screens share one document; browser history caches are unnecessary.
+                        if let Some(context) = view.context() {
+                            context.set_cache_model(webkit2gtk::CacheModel::DocumentViewer);
+                        }
+                        if let Some(settings) = view.settings() {
+                            settings.set_enable_page_cache(false);
+                        }
+                    })?;
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = app;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![load_dashboard, archive_plan])
         .run(tauri::generate_context!())
         .expect("ошибка запуска приложения Chasing Plans");

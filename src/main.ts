@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import "./styles.css";
 import { renderSelect, bindSelects } from "./components/select";
-import type { DashboardData, PlanStatus, PlanView, TaskStatus } from "./plan";
+import type { DashboardData, DashboardResponse, PlanStatus, PlanView, TaskStatus } from "./plan";
 
 type Screen = "overview" | "active" | "archive" | "detail" | "settings" | "theme-editor";
 type ActivePlanFilter = "all" | "in_progress" | "blocked";
@@ -74,6 +74,7 @@ const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("Не найден корневой элемент приложения.");
 
 let data: DashboardData | null = null;
+let dashboardVersion: string | null = null;
 let screen: Screen = "overview";
 let selectedPlanId: string | null = null;
 let selectedChat = "all";
@@ -492,38 +493,42 @@ function render(): void {
 
 async function refresh(): Promise<void> {
   if (requestInFlight) return;
+  stopAutoRefresh();
   requestInFlight = true;
-  const previousFingerprint = data ? fingerprint(data) : null;
+  const requestedDirectory = configuredDataDirectory;
+  const previousVersion = dashboardVersion;
   const hadError = Boolean(lastError);
   try {
-    data = await invoke<DashboardData>("load_dashboard", {
-      dataDirectory: configuredDataDirectory || null,
+    const response = await invoke<DashboardResponse>("load_dashboard", {
+      dataDirectory: requestedDirectory || null,
+      knownVersion: data ? dashboardVersion : null,
     });
+    if (requestedDirectory !== configuredDataDirectory) return;
+    if (!response.data && (!data || response.version !== dashboardVersion)) {
+      throw new Error("Сервер не передал данные для новой версии дашборда.");
+    }
+    if (response.data) data = response.data;
+    if (data) data.refreshedAtMs = response.refreshedAtMs;
+    dashboardVersion = response.version;
     lastError = "";
   } catch (error) {
     lastError = String(error);
   } finally {
     requestInFlight = false;
-    const changed = previousFingerprint !== (data ? fingerprint(data) : null);
+    // A settings change during IPC must not leave the old source on screen.
+    if (requestedDirectory !== configuredDataDirectory) {
+      void refresh();
+      return;
+    }
+    const changed = previousVersion !== dashboardVersion;
     if (changed || hadError !== Boolean(lastError)) {
       render();
     } else if (data) {
       const time = app?.querySelector<HTMLElement>(".refresh-time");
       if (time) time.textContent = `Обновлено ${formatTime(data.refreshedAtMs)}`;
     }
+    configureAutoRefresh();
   }
-}
-
-function fingerprint(value: DashboardData): string {
-  return JSON.stringify({
-    directoryExists: value.directoryExists,
-    dataDirectory: value.dataDirectory,
-    plans: value.plans,
-    errors: value.errors,
-    completedPlans: value.completedPlans,
-    inProgressPlans: value.inProgressPlans,
-    blockedPlans: value.blockedPlans,
-  });
 }
 
 function clampSidebarWidth(width: number): number {
@@ -841,18 +846,32 @@ function attachHandlers(): void {
 
 }
 
-function configureAutoRefresh(): void {
+function stopAutoRefresh(): void {
   if (autoRefreshTimer !== null) {
-    window.clearInterval(autoRefreshTimer);
+    window.clearTimeout(autoRefreshTimer);
     autoRefreshTimer = null;
   }
-  if (autoRefreshEnabled) {
-    autoRefreshTimer = window.setInterval(() => void refresh(), refreshIntervalSeconds * 1000);
+}
+
+function shouldAutoRefresh(): boolean {
+  // Use the resolved source so CHASING_PLANS_DATA_DIR still works.
+  const source = data?.dataDirectory ?? configuredDataDirectory;
+  return autoRefreshEnabled && Boolean(source) && document.visibilityState === "visible";
+}
+
+function configureAutoRefresh(): void {
+  stopAutoRefresh();
+  if (!requestInFlight && shouldAutoRefresh()) {
+    // Schedule after IPC finishes instead of waking up during a slow request.
+    autoRefreshTimer = window.setTimeout(() => {
+      autoRefreshTimer = null;
+      if (shouldAutoRefresh()) void refresh();
+    }, refreshIntervalSeconds * 1000);
   }
 }
 
 void refresh();
-configureAutoRefresh();
 document.addEventListener("visibilitychange", () => {
-  if (autoRefreshEnabled && document.visibilityState === "visible") void refresh();
+  configureAutoRefresh();
+  if (shouldAutoRefresh()) void refresh();
 });

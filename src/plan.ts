@@ -45,3 +45,9 @@ export interface DashboardData {
   inProgressPlans: number;
   blockedPlans: number;
 }
+
+export interface DashboardResponse {
+  version: string;
+  refreshedAtMs: number;
+  data?: DashboardData;
+}
