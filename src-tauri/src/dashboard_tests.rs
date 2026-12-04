@@ -61,6 +61,47 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn archive_replacement_updates_plan_and_removes_staging_file() {
+    let fixture = Fixture::new();
+    fixture.write_plan("in_progress", "original");
+    let path = fixture.source.join("TEST.json");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+    }
+    let mut document: serde_json::Value =
+        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    document["status"] = json!("cancelled");
+    let contents = serde_json::to_vec(&document).unwrap();
+
+    replace_archived_plan(&path, &contents).unwrap();
+
+    assert_eq!(fs::read(&path).unwrap(), contents);
+    assert_eq!(fs::read_dir(&fixture.source).unwrap().count(), 1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o640
+        );
+    }
+}
+
+#[test]
+fn archive_replacement_cleans_up_if_rename_fails() {
+    let fixture = Fixture::new();
+    let path = fixture.source.join("TEST.json");
+    fs::create_dir(&path).unwrap();
+
+    assert!(replace_archived_plan(&path, b"{}").is_err());
+
+    assert!(path.is_dir());
+    assert_eq!(fs::read_dir(&fixture.source).unwrap().count(), 1);
+}
+
+#[test]
 fn unchanged_poll_omits_payload_and_keeps_version() {
     let mut f = Fixture::new();
     f.write_plan("in_progress", "original");
