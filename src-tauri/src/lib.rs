@@ -2,8 +2,12 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet},
     env, fs,
+    io::{self, Write},
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Mutex,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager, State};
@@ -494,10 +498,7 @@ fn archive_plan(
     );
     let contents = serde_json::to_vec_pretty(&document)
         .map_err(|error| format!("Не удалось подготовить план к записи: {error}"))?;
-    let temporary_path = directory.join(format!(".{file_name}.{}.tmp", std::process::id()));
-    fs::write(&temporary_path, contents)
-        .map_err(|error| format!("Не удалось записать временный файл плана: {error}"))?;
-    fs::rename(&temporary_path, &path)
+    replace_archived_plan(&path, &contents)
         .map_err(|error| format!("Не удалось обновить файл плана: {error}"))?;
 
     let mut cache = cache_state
@@ -509,6 +510,50 @@ fn archive_plan(
         cache.dirty = true;
     }
     Ok(())
+}
+
+fn replace_archived_plan(path: &Path, contents: &[u8]) -> io::Result<()> {
+    static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
+
+    let directory = path
+        .parent()
+        .ok_or_else(|| io::Error::other("Не удалось определить папку плана."))?;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    let permissions = {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+        fs::symlink_metadata(path)?.permissions()
+    };
+
+    for _ in 0..128 {
+        let serial = NEXT_TEMP_FILE.fetch_add(1, Ordering::Relaxed);
+        let temporary_path = directory.join(format!(
+            ".chasing-plans-{}-{serial}.tmp",
+            std::process::id()
+        ));
+        // Exclusive creation leaves pre-existing filesystem entries untouched.
+        let mut file = match options.open(&temporary_path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        };
+        let result = (|| {
+            file.write_all(contents)?;
+            #[cfg(unix)]
+            file.set_permissions(permissions)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&temporary_path, path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temporary_path);
+        }
+        return result;
+    }
+
+    Err(io::Error::other("Не удалось создать временный файл плана."))
 }
 
 fn cache_directory_key(path: &Path) -> String {
